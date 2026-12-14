@@ -300,11 +300,6 @@ ALLOWED_AVB_IMPORTS = {
     ("goae.avb.avb_requirements", "static_checks"),
     ("goae.avb.avb_requirements", "review_requirements_llm"),
     ("goae.avb.avb_requirements", "build_requirements_docx"),
-    # Uebergangseintraege, werden in Task 10 gestrichen
-    ("goae.avb.avb_coverage_check", "check_coverage"),
-    ("goae.avb.avb_requirements", "check_requirement_refs"),
-    ("goae.avb.avb_updater", "apply_updates_docx_inplace"),
-    ("goae.avb.avb_updater", "build_change_protocol_docx"),
 }
 
 

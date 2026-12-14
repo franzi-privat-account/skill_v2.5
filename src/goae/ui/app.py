@@ -36,11 +36,8 @@ from goae.ui.llm_log_view import render_llm_log
 from goae.core.doc_convert import convert_doc_to_docx
 from goae.ui.diff_viewer import build_diff_html, build_document_view_html, build_highlighted_document_html
 from goae.core.db import list_versions, get_chunk, list_codes, list_codes_by_chapter, search_fulltext, get_review_items, compare_versions, update_chunk
-from goae.avb.avb_coverage_check import check_coverage
 from goae.avb.avb_updater import (
     get_provision_by_topic,
-    apply_updates_docx_inplace,
-    build_change_protocol_docx,
     goae_basis_labels,
 )
 from goae.avb.avb_requirements import (
@@ -50,7 +47,6 @@ from goae.avb.avb_requirements import (
     extract_requirements_text,
     parse_requirements,
     merge_requirement_sets,
-    check_requirement_refs,
     make_new_requirement,
     static_checks,
     review_requirements_llm,
@@ -894,7 +890,8 @@ def render_avb_tab():
                     f"Konzepte: {', '.join(concepts) if concepts else '—'}"
                 )
 
-        coverage = check_coverage(result["text"], result["updates"], version_old, version_new)
+        checks_result = service.check_document(result, version_old, version_new)
+        coverage = checks_result.coverage
         if coverage.mentioned_codes:
             if not coverage.missed_codes and not coverage.factual_errors:
                 st.success(
@@ -916,10 +913,7 @@ def render_avb_tab():
             st.caption("ℹ️ Coverage-Check: keine expliziten Ziffer-Erwähnungen im Dokument gefunden (Recall-Floor nicht anwendbar).")
 
         result_requirements = result.get("requirements") or []
-        req_check = (
-            check_requirement_refs(result_requirements, valid_updates, result.get("requirement_assessment"))
-            if result_requirements else None
-        )
+        req_check = checks_result.requirements
         if req_check:
             checks = req_check["checks"]
             n_used = sum(1 for c in checks if c.used_in)
@@ -1197,25 +1191,13 @@ def render_avb_tab():
                 dl3, dl4 = dl_row2
 
                 try:
-                    clean_bytes, clean_warnings = apply_updates_docx_inplace(
-                        result["raw_bytes"],
-                        selected_updates,
-                        mark_changes=False,
-                    )
-                    marked_bytes, marked_warnings = apply_updates_docx_inplace(
-                        result["raw_bytes"],
-                        selected_updates,
-                        mark_changes=True,
-                    )
-                    tracked_bytes, tracked_warnings = apply_updates_docx_inplace(
-                        result["raw_bytes"],
-                        selected_updates,
-                        track_changes=True,
+                    export = service.export_document(
+                        result, selected_updates, original_proposals, checks_result.requirements,
                     )
 
                     dl_track.download_button(
                         "📝 Word mit Änderungsverfolgung",
-                        data=tracked_bytes,
+                        data=export.tracked,
                         file_name=f"{stem}_Aenderungsverfolgung.docx",
                         mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                         key=f"dl_tracked_{result['name']}",
@@ -1227,53 +1209,43 @@ def render_avb_tab():
 
                     dl3.download_button(
                         "📐 Stiltreu (bereinigt)",
-                        data=clean_bytes,
+                        data=export.clean,
                         file_name=f"{stem}_stiltreu_bereinigt.docx",
                         mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                         key=f"dl_inplace_clean_{result['name']}",
                     )
                     dl4.download_button(
                         "📐 Stiltreu (mit Änderungsmarkierung)",
-                        data=marked_bytes,
+                        data=export.marked,
                         file_name=f"{stem}_stiltreu_markiert.docx",
                         mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                         key=f"dl_inplace_marked_{result['name']}",
                         help="Änderungen gelb markiert, Begründung je Textstelle als Word-Kommentar.",
                     )
-                    protocol_bytes = build_change_protocol_docx(
-                        result["name"],
-                        selected_updates,
-                        original_proposals,
-                        meta={
-                            "goae_old": result.get("version_old", version_old),
-                            "goae_new": result.get("version_new", version_new),
-                            "model": result.get("model", ""),
-                            "requirements_sources": result.get("requirement_sources") or [],
-                        },
-                        requirement_checks=req_check["checks"] if req_check else None,
-                        requirement_gaps=result.get("requirement_gaps") if req_check else None,
-                    )
-                    dl5.download_button(
-                        "📋 Änderungsprotokoll",
-                        data=protocol_bytes,
-                        file_name=f"{stem}_Aenderungsprotokoll.docx",
-                        mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                        key=f"dl_protocol_{result['name']}",
-                        help="Begründung je Textstelle, GoÄ-Bezug, angewandte Vorgaben, Lücken.",
-                    )
+                    if export.protocol_error:
+                        # Wie bisher: drei Downloads bleiben, danach nur die Fehlermeldung.
+                        st.error(f"Stiltreuer Export fehlgeschlagen: {export.protocol_error}")
+                    else:
+                        dl5.download_button(
+                            "📋 Änderungsprotokoll",
+                            data=export.protocol,
+                            file_name=f"{stem}_Aenderungsprotokoll.docx",
+                            mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                            key=f"dl_protocol_{result['name']}",
+                            help="Begründung je Textstelle, GoÄ-Bezug, angewandte Vorgaben, Lücken.",
+                        )
 
-                    all_warnings = sorted(set(clean_warnings + marked_warnings + tracked_warnings))
-                    if all_warnings:
-                        with st.expander(
-                            f"⚠️ {len(all_warnings)} Klausel(n) nicht stiltreu übernehmbar"
-                        ):
-                            for warning in all_warnings:
-                                st.caption(warning)
+                        if export.warnings:
+                            with st.expander(
+                                f"⚠️ {len(export.warnings)} Klausel(n) nicht stiltreu übernehmbar"
+                            ):
+                                for warning in export.warnings:
+                                    st.caption(warning)
 
-                    st.success(
-                        f"{len(selected_updates)} Änderung(en) wurden mit den aktuellen "
-                        "HITL-Texten für den Download vorbereitet."
-                    )
+                        st.success(
+                            f"{len(selected_updates)} Änderung(en) wurden mit den aktuellen "
+                            "HITL-Texten für den Download vorbereitet."
+                        )
                 except Exception as e:
                     st.error(f"Stiltreuer Export fehlgeschlagen: {e}")
 
