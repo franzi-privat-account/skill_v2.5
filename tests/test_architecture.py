@@ -237,6 +237,42 @@ def test_ac_svc_05_smoke_avb_tab_renders_results_and_downloads(smoke_env):
     assert not [e for e in at.error if "Stiltreuer Export fehlgeschlagen" in e.value]
 
 
+def test_ac_svc_05_smoke_each_download_button_carries_its_own_export_bytes(monkeypatch, smoke_env):
+    """Jeder Download-Button liefert die Bytes des passenden ExportFiles-Felds (nicht nur den Key)."""
+    from dataclasses import replace
+
+    from streamlit.delta_generator import DeltaGenerator
+
+    from goae import service
+
+    real_export = service.export_document
+
+    def marked_export(*args, **kwargs):
+        files = real_export(*args, **kwargs)
+        return replace(files, tracked=b"BYTES-TRACKED", clean=b"BYTES-CLEAN", marked=b"BYTES-MARKED",
+                       protocol=b"BYTES-PROTOCOL")
+
+    captured = {}
+    real_download = DeltaGenerator.download_button
+
+    def recording_download(self, label, data=None, *args, **kwargs):
+        captured[kwargs.get("key")] = (data, kwargs.get("file_name"))
+        return real_download(self, label, data, *args, **kwargs)
+
+    monkeypatch.setattr(service, "export_document", marked_export)
+    monkeypatch.setattr(DeltaGenerator, "download_button", recording_download)
+    at = _results_app()
+
+    assert not at.exception
+    stem = Path(RESULT_NAME).stem
+    assert captured == {
+        f"dl_tracked_{RESULT_NAME}": (b"BYTES-TRACKED", f"{stem}_Aenderungsverfolgung.docx"),
+        f"dl_inplace_clean_{RESULT_NAME}": (b"BYTES-CLEAN", f"{stem}_stiltreu_bereinigt.docx"),
+        f"dl_inplace_marked_{RESULT_NAME}": (b"BYTES-MARKED", f"{stem}_stiltreu_markiert.docx"),
+        f"dl_protocol_{RESULT_NAME}": (b"BYTES-PROTOCOL", f"{stem}_Aenderungsprotokoll.docx"),
+    }
+
+
 def test_ac_svc_05_smoke_protocol_failure_keeps_three_downloads(monkeypatch, smoke_env):
     from goae import service
     from goae.avb import avb_updater
