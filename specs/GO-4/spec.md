@@ -6,7 +6,7 @@ mode: standard           # --standard durch den Menschen gesetzt
 size: M
 labels: [stage-2]
 reviewed_by: Franziska Hirzinger            # Intent Owner (trägt der Mensch ein)
-reviewed_at:14.12.2026
+reviewed_at: 14.12.2026
 ---
 
 # GO-4 – Analyse, Prüfung und Export in eine Service-Schicht
