@@ -1,0 +1,79 @@
+# Storyflow – Konfiguration GoÄ Intelligence Layer (ENTWURF, vom Team zu prüfen)
+# Mit [ANNAHME] markierte Werte sind geschätzt und müssen bestätigt werden.
+
+[project]
+key = "GO"
+spec_dir = "specs"
+
+[sources]
+jira_project = "GO"
+confluence_space = "DG"
+decision_hub_page = "Offene Entscheidungen"   # nur zur Anzeige
+decision_hub_page_id = "13500418"             # Confluence-Hub (DG), wird gelesen
+test_catalog = "docs/acceptance-scenarios.md"  # Kopie des Katalogs (105 IDs, z. B. AC-AUTH-01) liegt im Pack
+
+[branching]
+protected = ["main"]                           # [ANNAHME] ggf. zusätzlich "develop"
+pattern = "feature/{key}-{slug}"
+
+[tests]
+command = "python -m pytest -q"                # geprüft: pytest-Konfiguration steht in pyproject.toml (pythonpath = src)
+lint_command = ""                              # im Repo ist kein Linter eingerichtet. Eigene Story: ruff in requirements, dann "python -m ruff check ."
+# Standard-Feature-Test: AVB-Beispiel hochladen → Pipeline mit Fake-Modell → Validierung
+# → Word-Export prüfen. Gibt es im Repo noch nicht (eigene Story, Ordner tests/feature).
+# Bis dahin nicht erzwingen, sonst ist das Gate bei jeder Story rot.
+feature_test_command = ""
+feature_test_required = false
+test_name_must_contain_ac_id = true            # Vorgabe aus dem Testkatalog
+
+[ac_ids]
+pattern = 'AC-(?:[A-Z0-9]+-)*[0-9]+'           # [ANNAHME] an echte Katalog-IDs anpassen
+
+[risk]
+# Wie AZForge: Express ist der Normalfall, Standard bei großen Stories oder regulierten Bereichen.
+# [ANNAHME] Was im GoÄ-Projekt "reguliert" heißt, entscheidet das Team. Vorschlag unten.
+standard_sizes = ["L", "XL"]
+# Angekreuzte Punkte unter "Datenschutz und Sicherheit" der Spec, die Standard erzwingen.
+# Personenbezogene Daten und Kundendokumente lösen in beiden Modi die Datenschutzprüfung aus.
+# [ANNAHME] Sollen alle Stories mit Kundendokumenten oder LLM-Pipeline Standard sein, hier
+# "Kundendokumente" bzw. "LLM-Prompts" ergänzen. Dann läuft fast jede Pipeline-Story im Standard-Modus.
+standard_checks = ["Authentifizierung oder Rechte", "Secrets oder Konfiguration", "Infrastruktur oder Deployment"]
+# Nur sicherheitskritische Dateien. Die Pipeline (src/goae/avb/**) und die Oberfläche stehen bewusst
+# nicht mehr hier (v0.2.4 machte damit fast jede Story zu Standard).
+standard_paths = [
+  "src/goae/config.py",            # Pfade, .env, Schlüssel
+  "src/goae/core/llm_logger.py",   # Modellaufrufe und Logging (Dokumentinhalte!)
+  "scripts/check_api_key.py", ".streamlit/**",
+  "infra/**", "deploy.yaml", "Dockerfile", ".github/workflows/**",
+]
+# Gesucht nur in "Ziel" und "Akzeptanzkriterien", nicht in Nicht-Zielen oder Fragen.
+standard_keywords = ["personenbezogen", "SSO", "Key Vault", "EU AI Act"]
+# Labels in Jira sind klein geschrieben (z. B. stage-2, bf2-16); Vergleich ohne Groß/Klein.
+always_standard_labels = ["stage-3", "datenschutz"]
+
+[analysis]
+# AZForge überspringt die Analyse im Express-Modus. GoÄ hat viel Bestandscode: Mit true läuft sie
+# auch im Express-Modus, sobald die Spec eine bestehende Datei nennt. [ANNAHME] Team entscheidet.
+required_in_express = false
+
+[fix]
+max_attempts = 3
+
+[guard]
+# Claude ändert diese Dateien nie selbst; Änderungen über eigene Infra-Story und Menschen
+protected_paths = [".github/workflows/*", "deploy.yaml", "storyflow.toml", "CLAUDE.md"]
+blocked_commands = [
+  'az\s+(keyvault|login)',   # keine direkten Key-Vault- oder Azure-Login-Aufrufe
+  'curl[^|]*\|\s*(ba)?sh',   # keine Skripte aus dem Netz ausführen
+]
+
+[jira]
+write_enabled = false                # für den Test aus; erst nach Probelauf auf true
+status_in_progress = "In Progress"   # existiert im Projekt GO
+status_in_review = ""                # [ANNAHME] Im Projekt GO gibt es "In Review" nicht (Stand 09.12.2026:
+                                     # To Do, In Progress, Done, Pending). Jira-Admin: Status anlegen, dann
+                                     # hier eintragen. Bis dahin schreibt /ship nur einen Kommentar.
+
+[github]
+create_issue = true        # GitHub-Issue pro Story, Jira bleibt führend
+draft_pr_on_start = true   # Draft-PR bei /storyflow:start, nach der Build-Freigabe

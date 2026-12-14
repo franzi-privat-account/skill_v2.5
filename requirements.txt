@@ -1,0 +1,11 @@
+anthropic>=0.40.0
+streamlit>=1.35.0
+# >=1.2: Word-Kommentare (Begründung je Textstelle im markierten Export)
+python-docx>=1.2.0
+python-dotenv>=1.0.0
+# Golden-Test-Set: Text-Extraktion aus PDF-Referenzdokumenten
+pypdf>=5.0.0,<7
+# .doc-Konvertierung via Microsoft Word COM (nur Windows mit installiertem Word)
+comtypes>=1.4; sys_platform == "win32"
+
+pytest

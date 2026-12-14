@@ -1,0 +1,9 @@
+{
+  "_hinweis": "Erst in Stufe 4 des Testplans: Inhalt in settings.json übernehmen und <TEAM-ORG> ersetzen.",
+  "extraKnownMarketplaces": {
+    "team-tools": {
+      "source": { "source": "github", "repo": "<TEAM-ORG>/storyflow-marketplace" }
+    }
+  },
+  "enabledPlugins": { "storyflow@team-tools": true }
+}

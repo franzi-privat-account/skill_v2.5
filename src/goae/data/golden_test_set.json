@@ -1,0 +1,25 @@
+{
+  "_disclaimer": "Vorläufiges Golden-Test-Set für die Precision/Recall-Messung der AVB-Update-Pipeline. Labels wurden per Regex-Scan und manueller Lese-Prüfung der beiden Referenzdokumente erstellt, NICHT durch die Fachabteilung bestätigt - vor produktivem Einsatz oder Erweiterung des Test-Sets zu bestätigen.",
+  "cases": [
+    {
+      "document": "AVB Krankheitskosten-Tarife (exakt).docx",
+      "file_path": "context/AVB Krankheitskosten-Tarife (exakt).docx",
+      "expected_min_updates": 1,
+      "expected_codes_mentioned": [],
+      "expected_flagged_topics_any_of": [
+        "Gebührensatz-Berechnung",
+        "Abweichende Vereinbarung / Steigerungsfaktor",
+        "Begründungs- und Informationspflicht bei Faktor-Erhöhung"
+      ],
+      "note": "Enthält eine Höchstsatz-Klausel ('im Rahmen der Höchstsätze der amtlichen deutschen Gebührenordnung für Ärzte') ohne explizite Ziffer-Nennung - Test auf implizite Konzept-Erkennung (kein Ziffer-Regex kann das finden). Bereits einmal live mit echtem Key bestätigt (Vorschlag zu § 3 Abs. 1 c)."
+    },
+    {
+      "document": "2021_02_15-AVB Krankheitsvollversicherung.pdf",
+      "file_path": "context/2021_02_15-AVB Krankheitsvollversicherung.pdf",
+      "expected_min_updates": 0,
+      "expected_max_updates": 0,
+      "expected_codes_mentioned": [],
+      "note": "Die einzige Ziffer-Erwähnung im Dokument ist 'Ziffer 1040 GOZ' (Gebührenordnung für ZAHNÄRZTE, professionelle Zahnreinigung) - das ist KEINE GoÄ-Ziffer und darf nicht als eine behandelt werden. Test auf Präzision: die Pipeline soll hier NICHT fälschlich eine GoÄ-Reform-Relevanz behaupten."
+    }
+  ]
+}
