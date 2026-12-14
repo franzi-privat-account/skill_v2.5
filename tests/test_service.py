@@ -177,3 +177,79 @@ def test_ac_svc_02_default_analysis_function_is_resolved_at_call_time(monkeypatc
     """Ohne analyze_fn greift die Sperre auf goae.service.analyze_avb_agentic (kein Modellzugang)."""
     with pytest.raises(AssertionError, match="Echter Modell"):
         service.analyze_document(_doc(), V_OLD, V_NEW)
+
+
+# --- AC-SVC-03: Pruefungen ---------------------------------------------------------------
+
+CHECK_TEXT = (
+    "§ 2.1 Die Erstattung erfolgt nach GoÄ in der bisherigen Fassung.\n"
+    "§ 4.1 Leistungen nach Ziffer 1 und Ziffer 2 werden erstattet.\n"
+    "§ 9 Sonstiges."
+)
+
+
+@pytest.fixture
+def versions(make_db):
+    make_db(V_OLD, [("1", "Beratung", 5.0, "K"), ("2", "Untersuchung", 5.0, "K")])
+    make_db(V_NEW, [("1", "Beratung", 5.0, "K"), ("2", "Untersuchung", 5.0, "K")])
+
+
+def _reqs():
+    return [Requirement(id=i, title=f"Vorgabe {i}", text="Synthetisch", source="Quelle.docx")
+            for i in ("VG-01", "VG-02", "VG-03")]
+
+
+def _check_result(updates, requirements=None, assessment=None):
+    return {"name": "Test_AVB.docx", "text": CHECK_TEXT, "updates": updates,
+            "requirements": requirements or [], "requirement_assessment": assessment or []}
+
+
+def test_ac_svc_03_coverage_reports_mentioned_but_unaddressed_codes(versions):
+    updates = [_update("§ 4.1", "4.1", "Leistungen nach Ziffer 1 und Ziffer 2 werden erstattet.", "Neu")]
+    result = _check_result(updates)
+    checks = service.check_document(result, V_OLD, V_NEW)
+    assert checks.coverage.mentioned_codes == {"1", "2"}
+    assert checks.coverage.missed_codes == {"2"}
+    assert isinstance(checks, service.DocumentChecks)
+
+
+def test_ac_svc_03_requirement_check_reports_used_and_conflicting(versions):
+    updates = [_update("§ 4.1", "4.1", "Leistungen nach Ziffer 1 und Ziffer 2 werden erstattet.", "Neu",
+                       applied_requirements=["VG-01"])]
+    assessment = [{"requirement_id": "VG-01", "status": "angewendet", "comment": ""},
+                  {"requirement_id": "VG-02", "status": "widerspruch_zur_neuen_goae", "comment": "Konflikt"}]
+    checks = service.check_document(_check_result(updates, _reqs(), assessment), V_OLD, V_NEW)
+    by_id = {c.requirement.id: c for c in checks.requirements["checks"]}
+    assert by_id["VG-01"].used_in == ["§ 4.1"]
+    assert by_id["VG-02"].status == "widerspruch_zur_neuen_goae"
+    assert by_id["VG-02"].comment == "Konflikt"
+    assert not by_id["VG-02"].used_in
+
+
+def test_ac_svc_03_requirement_check_counts_only_valid_proposals_in_clause_order(versions):
+    updates = [
+        _update("§ 4.1", "4.1", "Leistungen nach Ziffer 1 und Ziffer 2 werden erstattet.", "Neu A",
+                applied_requirements=["VG-01"]),
+        _update("§ 9", "9", "Ausgedachtes Zitat", "Neu B", applied_requirements=["VG-03"]),
+        _update("§ 2.1", "2.1", "Die Erstattung erfolgt nach GoÄ in der bisherigen Fassung.", "Neu C",
+                applied_requirements=["VG-01"]),
+    ]
+    checks = service.check_document(_check_result(updates, _reqs()), V_OLD, V_NEW)
+    by_id = {c.requirement.id: c for c in checks.requirements["checks"]}
+    assert by_id["VG-01"].used_in == ["§ 2.1", "§ 4.1"]
+    assert by_id["VG-03"].used_in == []
+    assert by_id["VG-03"].status == "nicht_bewertet"
+    # Abdeckung zaehlt wie bisher die rohen Updates (auch verworfene)
+    assert checks.coverage.addressed_codes == {"1"}
+
+
+def test_ac_svc_03_no_requirement_check_without_requirements(versions):
+    updates = [_update("§ 4.1", "4.1", "Leistungen nach Ziffer 1 und Ziffer 2 werden erstattet.", "Neu")]
+    checks = service.check_document(_check_result(updates), V_OLD, V_NEW)
+    assert checks.requirements is None
+    assert checks.coverage is not None
+
+
+def test_ac_svc_03_versions_are_required_parameters(versions):
+    with pytest.raises(TypeError):
+        service.check_document(_check_result([]))

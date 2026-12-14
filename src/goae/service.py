@@ -6,9 +6,11 @@ Prompts bleiben unveraendert.
 """
 import io
 import re
+from dataclasses import dataclass
 from typing import Callable, Optional
 
-from goae.avb.avb_requirements import format_requirements_block
+from goae.avb.avb_coverage_check import CoverageReport, check_coverage
+from goae.avb.avb_requirements import check_requirement_refs, format_requirements_block
 from goae.avb.avb_updater import analyze_avb_agentic, extract_docx_text, validate_avb_updates
 from goae.core import llm_logger
 
@@ -96,3 +98,30 @@ def split_proposals(result: dict) -> tuple[list, list]:
     valid = sorted((u for u in validated if u.valid), key=_clause_sort_key)
     rejected = [u for u in validated if not u.valid]
     return valid, rejected
+
+
+@dataclass
+class DocumentChecks:
+    """Deterministische Pruefungen eines Dokuments.
+
+    coverage: Abdeckungspruefung ueber die rohen Updates.
+    requirements: Ergebnis von `check_requirement_refs` ({"checks", "unknown_refs"}),
+    `None` ohne aktive Vorgaben.
+    """
+    coverage: CoverageReport
+    requirements: Optional[dict]
+
+
+def check_document(result: dict, version_old: str, version_new: str) -> DocumentChecks:
+    """Abdeckungspruefung und, wenn Vorgaben aktiv sind, Vorgabenpruefung.
+
+    Die Vorgabenpruefung nutzt nur die gueltigen, sortierten Vorschlaege aus `split_proposals`.
+    Die Versionen sind Pflichtparameter (keine Vorbelegung).
+    """
+    coverage = check_coverage(result["text"], result["updates"], version_old, version_new)
+    requirements = result.get("requirements") or []
+    req_check = None
+    if requirements:
+        valid, _ = split_proposals(result)
+        req_check = check_requirement_refs(requirements, valid, result.get("requirement_assessment"))
+    return DocumentChecks(coverage=coverage, requirements=req_check)
