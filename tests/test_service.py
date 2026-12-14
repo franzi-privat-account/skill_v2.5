@@ -497,3 +497,148 @@ def test_ac_svc_01_counter_probe_ui_module_needs_streamlit(tmp_path):
     proc = _run_no_streamlit(tmp_path, "probe")
     assert proc.returncode == 0, f"stdout={proc.stdout}\nstderr={proc.stderr[-2000:]}"
     assert "PROBE_MODULE_NOT_FOUND streamlit" in proc.stdout
+
+
+# --- AC-SVC-06: Golden-Test-Set -----------------------------------------------------------
+
+def _golden_fake(updates, usage=None, seen=None):
+    def fake(avb_text, version_old, version_new, api_key=None):
+        if seen is not None:
+            seen.append({"text": avb_text, "api_key": api_key, "versions": (version_old, version_new)})
+        return {"updates": updates, "usage": usage if usage is not None else {}}
+    return fake
+
+
+def _golden_case(name="Fall_A.docx", **extra):
+    return {"document": name, "file_path": name, "note": "synthetisch", **extra}
+
+
+def _write_docx(root, name, text=CHECK_TEXT):
+    (root / name).write_bytes(_docx_bytes((text,)))
+
+
+def test_ac_svc_06_golden_case_passes_and_summary_sums_cost_and_duration(tmp_path, versions):
+    _write_docx(tmp_path, "Fall_A.docx")
+    _write_docx(tmp_path, "Fall_B.docx")
+    golden = {"cases": [_golden_case("Fall_A.docx", expected_min_updates=1),
+                        _golden_case("Fall_B.docx", expected_min_updates=1)]}
+    usages = iter([{"estimated_cost_usd": 0.25, "elapsed_seconds": 2.0},
+                   {"estimated_cost_usd": 0.5, "elapsed_seconds": 3.5}])
+    seen = []
+
+    def fake(avb_text, version_old, version_new, api_key=None):
+        seen.append((version_old, version_new, api_key))
+        return {"updates": [_update("§ 4.1", "4.1", "x", "y")], "usage": next(usages)}
+
+    out = service.run_golden_test_set(golden, V_OLD, V_NEW, api_key=FAKE_KEY, analyze_fn=fake, root=tmp_path)
+    assert [r["passed"] for r in out["results"]] == [True, True]
+    assert [r["reasons"] for r in out["results"]] == [[], []]
+    assert [r["n_updates"] for r in out["results"]] == [1, 1]
+    assert out["results"][0]["case"] is golden["cases"][0]
+    assert out["not_loadable"] == []
+    assert out["summary"] == {"passed": 2, "evaluated": 2, "not_loadable": 0,
+                              "total_cost_usd": pytest.approx(0.75), "total_seconds": pytest.approx(5.5)}
+    assert seen == [(V_OLD, V_NEW, FAKE_KEY)] * 2
+
+
+@pytest.mark.parametrize("case_extra, updates, reason_part", [
+    ({"expected_min_updates": 2}, [_update("§ 4.1", "4.1", "x", "y")], "erwartet mind. 2 Vorschläge, bekam 1"),
+    ({"expected_max_updates": 0}, [_update("§ 4.1", "4.1", "x", "y")], "erwartet max. 0 Vorschläge, bekam 1"),
+    ({"expected_flagged_topics_any_of": ["Thema X"]},
+     [_update("§ 4.1", "4.1", "x", "y", related_general_provisions=["Anderes Thema"])],
+     "keines der erwarteten Themen wurde referenziert"),
+    ({}, [_update("§ 4.1", "4.1", "x", "y", related_goae_codes=["9999"])], "1 Faktenwidersprüche"),
+])
+def test_ac_svc_06_golden_case_fails_with_reasons(tmp_path, versions, case_extra, updates, reason_part):
+    _write_docx(tmp_path, "Fall_A.docx")
+    golden = {"cases": [_golden_case(**case_extra)]}
+    out = service.run_golden_test_set(golden, V_OLD, V_NEW, analyze_fn=_golden_fake(updates), root=tmp_path)
+    (r,) = out["results"]
+    assert r["passed"] is False
+    assert r["reasons"] == [reason_part]
+    assert out["summary"]["passed"] == 0 and out["summary"]["evaluated"] == 1
+
+
+def test_ac_svc_06_golden_expected_codes_mentioned_is_not_a_criterion(tmp_path, versions):
+    _write_docx(tmp_path, "Fall_A.docx")
+    golden = {"cases": [_golden_case(expected_codes_mentioned=["77"])]}
+    out = service.run_golden_test_set(golden, V_OLD, V_NEW, analyze_fn=_golden_fake([]), root=tmp_path)
+    assert out["results"][0]["passed"] is True
+
+
+def test_ac_svc_06_golden_counts_raw_proposals_not_validated(tmp_path, versions):
+    _write_docx(tmp_path, "Fall_A.docx")
+    golden = {"cases": [_golden_case(expected_min_updates=1)]}
+    invented = [_update("§ 4.1", "4.1", "Dieses Zitat steht nirgends.", "Neu")]
+    out = service.run_golden_test_set(golden, V_OLD, V_NEW, analyze_fn=_golden_fake(invented), root=tmp_path)
+    assert out["results"][0]["n_updates"] == 1 and out["results"][0]["passed"] is True
+
+
+def test_ac_svc_06_missing_reference_document_reported_via_callback_and_other_cases_run(tmp_path, versions):
+    _write_docx(tmp_path, "Fall_B.docx")
+    golden = {"cases": [_golden_case("Fehlt.docx"), _golden_case("Fall_B.docx")]}
+    reported = []
+    out = service.run_golden_test_set(golden, V_OLD, V_NEW, analyze_fn=_golden_fake([]), root=tmp_path,
+                                      on_not_loadable=lambda case, error: reported.append((case, error)))
+    assert len(reported) == 1
+    assert reported[0][0] is golden["cases"][0]
+    assert isinstance(reported[0][1], str) and reported[0][1]
+    assert out["not_loadable"] == [{"case": golden["cases"][0], "error": reported[0][1]}]
+    assert [r["case"]["document"] for r in out["results"]] == ["Fall_B.docx"]
+    assert out["summary"]["not_loadable"] == 1 and out["summary"]["evaluated"] == 1
+
+
+def test_ac_svc_06_missing_reference_document_without_callback_does_not_fail(tmp_path, versions):
+    golden = {"cases": [_golden_case("Fehlt.docx")]}
+    out = service.run_golden_test_set(golden, V_OLD, V_NEW, analyze_fn=_golden_fake([]), root=tmp_path)
+    assert out["results"] == [] and len(out["not_loadable"]) == 1
+
+
+def test_ac_svc_06_analysis_error_aborts_run(tmp_path, versions):
+    _write_docx(tmp_path, "Fall_A.docx")
+
+    def failing(*args, **kwargs):
+        raise RuntimeError("Modellfehler")
+
+    with pytest.raises(RuntimeError, match="Modellfehler"):
+        service.run_golden_test_set({"cases": [_golden_case()]}, V_OLD, V_NEW, analyze_fn=failing,
+                                    root=tmp_path)
+
+
+def test_ac_svc_06_default_analysis_function_is_resolved_at_call_time(tmp_path, versions):
+    _write_docx(tmp_path, "Fall_A.docx")
+    with pytest.raises(AssertionError, match="Echter Modell"):
+        service.run_golden_test_set({"cases": [_golden_case()]}, V_OLD, V_NEW, root=tmp_path)
+
+
+def _pdf_bytes(text):
+    from pypdf import PdfWriter
+    from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+
+    writer = PdfWriter()
+    page = writer.add_blank_page(width=300, height=200)
+    font = DictionaryObject({
+        NameObject("/Type"): NameObject("/Font"),
+        NameObject("/Subtype"): NameObject("/Type1"),
+        NameObject("/BaseFont"): NameObject("/Helvetica"),
+    })
+    page[NameObject("/Resources")] = DictionaryObject({
+        NameObject("/Font"): DictionaryObject({NameObject("/F1"): writer._add_object(font)})
+    })
+    stream = DecodedStreamObject()
+    stream.set_data(f"BT /F1 12 Tf 20 100 Td ({text}) Tj ET".encode("ascii"))
+    page.replace_contents(stream)
+    buf = io.BytesIO()
+    writer.write(buf)
+    return buf.getvalue()
+
+
+def test_ac_svc_06_pdf_reference_document_is_loaded(tmp_path, versions):
+    (tmp_path / "Fall_P.pdf").write_bytes(_pdf_bytes("Synthetic reference text"))
+    golden = {"cases": [_golden_case("Fall_P.pdf")]}
+    seen = []
+    out = service.run_golden_test_set(golden, V_OLD, V_NEW, analyze_fn=_golden_fake([], seen=seen),
+                                      root=tmp_path)
+    assert out["not_loadable"] == []
+    assert len(out["results"]) == 1
+    assert "Synthetic reference text" in seen[0]["text"]

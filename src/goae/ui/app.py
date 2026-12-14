@@ -23,6 +23,7 @@ _SRC_DIR = str(Path(__file__).resolve().parents[2])
 if _SRC_DIR not in sys.path:
     sys.path.insert(0, _SRC_DIR)
 
+from goae import service
 from goae.config import ASSETS_DIR, GOLDEN_TEST_PATH, ROOT, load_env
 
 load_env()  # nächstgelegene .env, bei jedem Lauf neu (Änderungen ohne Neustart)
@@ -1359,54 +1360,16 @@ def render_avb_tab():
                     st.warning("Für den Golden-Test-Set-Lauf werden zwei GoÄ-Versionen in der DB benötigt.")
                 else:
                     v_old_gt, v_new_gt = versions_gt[0], versions_gt[min(1, len(versions_gt) - 1)]
-                    run_results = []
                     with st.spinner("Golden-Test-Set läuft …"):
-                        for case in golden["cases"]:
-                            path = ROOT / case["file_path"]
-                            try:
-                                if path.suffix.lower() == ".docx":
-                                    with open(path, "rb") as f:
-                                        text = extract_docx_text(f)
-                                else:
-                                    from pypdf import PdfReader
-                                    reader = PdfReader(str(path))
-                                    text = "\n".join(p.extract_text() or "" for p in reader.pages)
-                            except Exception as e:
-                                st.error(f"Konnte {case['document']} nicht laden: {e}")
-                                continue
-
-                            response = analyze_avb_agentic(text, v_old_gt, v_new_gt, api_key=api_key_gt)
-                            updates = response["updates"]
-                            gt_coverage = check_coverage(text, updates, v_old_gt, v_new_gt)
-
-                            n_updates = len(updates)
-                            passed = True
-                            reasons = []
-                            if "expected_min_updates" in case and n_updates < case["expected_min_updates"]:
-                                passed = False
-                                reasons.append(f"erwartet mind. {case['expected_min_updates']} Vorschläge, bekam {n_updates}")
-                            if "expected_max_updates" in case and n_updates > case["expected_max_updates"]:
-                                passed = False
-                                reasons.append(f"erwartet max. {case['expected_max_updates']} Vorschläge, bekam {n_updates}")
-                            if case.get("expected_flagged_topics_any_of"):
-                                found_topics = set()
-                                for u in updates:
-                                    found_topics.update(u.get("related_general_provisions", []))
-                                if not (found_topics & set(case["expected_flagged_topics_any_of"])):
-                                    passed = False
-                                    reasons.append("keines der erwarteten Themen wurde referenziert")
-                            if gt_coverage.factual_errors:
-                                passed = False
-                                reasons.append(f"{len(gt_coverage.factual_errors)} Faktenwidersprüche")
-
-                            run_results.append({
-                                "case": case, "n_updates": n_updates, "coverage": gt_coverage,
-                                "usage": response.get("usage", {}), "passed": passed, "reasons": reasons,
-                            })
-
-                    n_passed = sum(1 for r in run_results if r["passed"])
-                    total_cost = sum(r["usage"].get("estimated_cost_usd", 0) for r in run_results)
-                    total_time = sum(r["usage"].get("elapsed_seconds", 0) for r in run_results)
+                        golden_run = service.run_golden_test_set(
+                            golden, v_old_gt, v_new_gt, api_key=api_key_gt, root=ROOT,
+                            on_not_loadable=lambda case, error: st.error(
+                                f"Konnte {case['document']} nicht laden: {error}"),
+                        )
+                    run_results = golden_run["results"]
+                    n_passed = golden_run["summary"]["passed"]
+                    total_cost = golden_run["summary"]["total_cost_usd"]
+                    total_time = golden_run["summary"]["total_seconds"]
                     m1, m2, m3 = st.columns(3)
                     m1.metric("Bestanden", f"{n_passed} / {len(run_results)}")
                     m2.metric("Gesamtkosten", f"${total_cost:.4f}")

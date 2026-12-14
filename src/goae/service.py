@@ -7,6 +7,7 @@ Prompts bleiben unveraendert.
 import io
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable, Optional
 
 from goae.avb.avb_coverage_check import CoverageReport, check_coverage
@@ -18,6 +19,7 @@ from goae.avb.avb_updater import (
     extract_docx_text,
     validate_avb_updates,
 )
+from goae.config import ROOT
 from goae.core import llm_logger
 
 
@@ -185,3 +187,84 @@ def export_document(
 
     return ExportFiles(tracked=tracked, clean=clean, marked=marked, protocol=protocol,
                        protocol_error=protocol_error, warnings=warnings)
+
+
+def run_golden_test_set(
+    golden: dict,
+    version_old: str,
+    version_new: str,
+    *,
+    api_key: Optional[str] = None,
+    analyze_fn: Optional[Callable] = None,
+    on_not_loadable: Optional[Callable] = None,
+    root: Path = ROOT,
+) -> dict:
+    """Wertet das Golden-Test-Set aus (Logik 1:1 aus der Oberflaeche, keine neuen Kriterien).
+
+    Nur Ladefehler eines Referenzdokuments machen einen Fall "nicht ladbar" (Aufruf von
+    `on_not_loadable(case, error)` sofort, der Lauf geht weiter). Ein Fehler der Analyse bricht
+    den Lauf ab. Gezaehlt werden die rohen Vorschlaege der Analyse, nicht die validierten.
+    analyze_fn: nur fuer Tests, ersetzt `analyze_avb_agentic`.
+
+    Rueckgabe: {"results": [...], "not_loadable": [{"case", "error"}],
+    "summary": {"passed", "evaluated", "not_loadable", "total_cost_usd", "total_seconds"}}
+    """
+    fn = analyze_fn or analyze_avb_agentic
+    results, not_loadable = [], []
+    for case in golden["cases"]:
+        path = Path(root) / case["file_path"]
+        try:
+            if path.suffix.lower() == ".docx":
+                with open(path, "rb") as f:
+                    text = extract_docx_text(f)
+            else:
+                from pypdf import PdfReader
+                reader = PdfReader(str(path))
+                text = "\n".join(p.extract_text() or "" for p in reader.pages)
+        except Exception as e:
+            error = str(e)
+            not_loadable.append({"case": case, "error": error})
+            if on_not_loadable:
+                on_not_loadable(case, error)
+            continue
+
+        response = fn(text, version_old, version_new, api_key=api_key)
+        updates = response["updates"]
+        coverage = check_coverage(text, updates, version_old, version_new)
+
+        n_updates = len(updates)
+        passed = True
+        reasons = []
+        if "expected_min_updates" in case and n_updates < case["expected_min_updates"]:
+            passed = False
+            reasons.append(f"erwartet mind. {case['expected_min_updates']} Vorschläge, bekam {n_updates}")
+        if "expected_max_updates" in case and n_updates > case["expected_max_updates"]:
+            passed = False
+            reasons.append(f"erwartet max. {case['expected_max_updates']} Vorschläge, bekam {n_updates}")
+        if case.get("expected_flagged_topics_any_of"):
+            found_topics = set()
+            for u in updates:
+                found_topics.update(u.get("related_general_provisions", []))
+            if not (found_topics & set(case["expected_flagged_topics_any_of"])):
+                passed = False
+                reasons.append("keines der erwarteten Themen wurde referenziert")
+        if coverage.factual_errors:
+            passed = False
+            reasons.append(f"{len(coverage.factual_errors)} Faktenwidersprüche")
+
+        results.append({
+            "case": case, "n_updates": n_updates, "coverage": coverage,
+            "usage": response.get("usage", {}), "passed": passed, "reasons": reasons,
+        })
+
+    return {
+        "results": results,
+        "not_loadable": not_loadable,
+        "summary": {
+            "passed": sum(1 for r in results if r["passed"]),
+            "evaluated": len(results),
+            "not_loadable": len(not_loadable),
+            "total_cost_usd": sum(r["usage"].get("estimated_cost_usd", 0) for r in results),
+            "total_seconds": sum(r["usage"].get("elapsed_seconds", 0) for r in results),
+        },
+    }
