@@ -1,13 +1,13 @@
 {
   "story": "GO-4",
-  "at": "2026-12-14T20:31:33+00:00",
+  "at": "2026-12-14T20:52:39+00:00",
   "passed": true,
   "results": [
     {
       "check": "tests",
       "passed": true,
       "exit": 0,
-      "tail": "........................................................................ [ 26%]\n.....x..........x............x.......................................... [ 52%]\n........................................................................ [ 79%]\n........................................................                 [100%]\n=========================== short test summary info ============================\nXFAIL tests/test_avb_updater.py::test_get_provision_by_topic_respects_path_argument - BUG: get_provision_by_topic cached die erste Datei prozessweit und ignoriert spaetere path-Argumente\nXFAIL tests/test_avb_updater.py::test_programmatic_analysis_ignores_goz_references - BUG: analyze_avb_programmatic schliesst GOZ-Ziffern nicht aus (avb_coverage_check.extract_mentioned_codes tut es)\nXFAIL tests/test_config_and_layout.py::test_golden_test_set_reference_documents_exist - Die Referenzdokumente des Golden-Test-Sets liegen in context/, das nicht im Repo ist. Entweder Dateien nachliefern oder file_path anpassen.\n269 passed, 3 xfailed in 27.50s\n"
+      "tail": "........................................................................ [ 25%]\n................x..........x............x............................... [ 50%]\n........................................................................ [ 75%]\n.......................................................................  [100%]\n=========================== short test summary info ============================\nXFAIL tests/test_avb_updater.py::test_get_provision_by_topic_respects_path_argument - BUG: get_provision_by_topic cached die erste Datei prozessweit und ignoriert spaetere path-Argumente\nXFAIL tests/test_avb_updater.py::test_programmatic_analysis_ignores_goz_references - BUG: analyze_avb_programmatic schliesst GOZ-Ziffern nicht aus (avb_coverage_check.extract_mentioned_codes tut es)\nXFAIL tests/test_config_and_layout.py::test_golden_test_set_reference_documents_exist - Die Referenzdokumente des Golden-Test-Sets liegen in context/, das nicht im Repo ist. Entweder Dateien nachliefern oder file_path anpassen.\n284 passed, 3 xfailed in 12.90s\n"
     },
     {
       "check": "freigaben-analyse",
