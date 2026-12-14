@@ -1,12 +1,12 @@
 ---
 story: GO-4
 title: Analyse, Prüfung und Export der AVB-Pipeline in eine Service-Schicht ohne Streamlit
-status: ready-for-review # draft | ready-for-review | reviewed (nur Intent Owner, Standard-Modus)
+status: reviewed # draft | ready-for-review | reviewed (nur Intent Owner, Standard-Modus)
 mode: standard           # --standard durch den Menschen gesetzt
 size: M
 labels: [stage-2]
-reviewed_by:             # Intent Owner (trägt der Mensch ein)
-reviewed_at:
+reviewed_by: Franziska Hirzinger            # Intent Owner (trägt der Mensch ein)
+reviewed_at:14.12.2026
 ---
 
 # GO-4 – Analyse, Prüfung und Export in eine Service-Schicht
