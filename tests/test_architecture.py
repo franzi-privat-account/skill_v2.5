@@ -678,3 +678,232 @@ def test_ac_svc_05_smoke_export_without_deselection_gets_all_valid_in_clause_ord
     _, selected, originals, _ = calls[-1]
     assert [(u.clause_reference, u.proposed_text) for u in selected] == [("§ 2.1", AI_21), ("§ 4.1", AI_41)]
     assert originals == [AI_21, AI_41]
+
+
+def test_ac_svc_05_smoke_warning_expander_lists_quote_missing_in_docx(smoke_env):
+    """Zitat steht im erkannten Text, aber nicht im docx: Warnungs-Expander mit der Klausel."""
+    result = _hand_made_result()
+    result["text"] = RESULT_TEXT + "\n§ 5.1 Zusatzklausel nur im Text."
+    result["updates"] = [
+        _update("§ 4.1", "4.1", "Leistungen werden nach Ziffer 1 erstattet.", AI_41),
+        _update("§ 5.1", "5.1", "Zusatzklausel nur im Text.", "Neu."),
+    ]
+    at = _app_with_result(result)
+
+    assert not at.exception
+    (expander,) = [e for e in at.expander if "nicht stiltreu übernehmbar" in e.label]
+    assert expander.label.startswith("⚠️ 1 Klausel(n)")
+    assert any("§ 5.1" in c.value for c in expander.caption)
+    assert [s for s in at.success if "Änderung(en) wurden" in s.value]
+
+
+def test_ac_svc_05_smoke_no_warning_expander_without_warnings(smoke_env):
+    at = _results_app()
+    assert not at.exception
+    assert not [e for e in at.expander if "nicht stiltreu übernehmbar" in e.label]
+
+
+def test_ac_svc_05_smoke_check_document_gets_versions_in_order(monkeypatch, smoke_env):
+    from goae import service
+
+    real_check = service.check_document
+    calls = []
+    monkeypatch.setattr(service, "check_document",
+                        lambda *a, **k: (calls.append((a, k)), real_check(*a, **k))[1])
+    at = _results_app()
+
+    assert not at.exception
+    assert calls
+    for args, kwargs in calls:
+        assert args[0]["name"] == RESULT_NAME
+        assert args[1:] == ("A_OLD", "B_NEW") and not kwargs
+
+
+def test_ac_svc_05_smoke_analysis_passes_versions_sources_and_profiler_callback(monkeypatch, smoke_env):
+    seen = []
+
+    def fake(avb_text, version_old, version_new, api_key=None, on_profiler_done=None, requirements_block=None):
+        seen.append({"versions": (version_old, version_new), "callback": on_profiler_done})
+        on_profiler_done(["1"], ["Beratung"])
+        return {"updates": [], "requirement_gaps": [], "requirement_assessment": [], "usage": {}}
+
+    _install_fake(monkeypatch, fake)
+    at = AppTest.from_file(str(APP_PATH), default_timeout=30)
+    at.query_params["view"] = "avb"
+    at.session_state["requirements"] = [
+        Requirement(id="VG-01", title="Telefonische Beratung", text="Beratung telefonisch erstatten.",
+                    source="Vorgaben_Test.docx")
+    ]
+    at.session_state["requirement_sources"] = ["Vorgaben_Test.docx"]
+    at.run()
+    at.file_uploader[0].set_value(("Test_AVB.docx", _docx_bytes(), DOCX_MIME))
+    at.run()
+    (button,) = [b for b in at.button if "GoÄ-Reform-Analyse starten" in b.label]
+    button.click()
+    at.run()
+
+    assert not at.exception
+    assert not [e for e in at.error if "Fehler beim API-Call" in e.value]
+    (call,) = seen
+    assert call["versions"] == ("A_OLD", "B_NEW")
+    assert callable(call["callback"])
+    records = [json.loads(l) for l in smoke_env.LOG_FILE.read_text(encoding="utf-8").splitlines() if l.strip()]
+    runs = [r for r in records if r.get("run_name") == "GoÄ-Analyse"]
+    assert runs and "Vorgaben_Test.docx" in runs[0]["run_context"]["requirements"]
+
+
+def _golden_app(monkeypatch, tmp_path, cases, files=()):
+    import goae.config
+
+    for name in files:
+        (tmp_path / name).write_bytes(_docx_bytes())
+    golden = tmp_path / "golden_synthetisch.json"
+    golden.write_text(json.dumps({"_disclaimer": "Synthetischer Hinweis", "cases": cases}), encoding="utf-8")
+    monkeypatch.setattr(goae.config, "GOLDEN_TEST_PATH", golden)
+    monkeypatch.setattr(goae.config, "ROOT", tmp_path)
+    at = _results_app(applied=False)
+    assert not at.exception
+    return at
+
+
+def test_ac_svc_05_smoke_golden_run_shows_total_duration_and_uses_versions_in_order(monkeypatch, tmp_path, smoke_env):
+    from goae import service
+
+    seen_versions, coverage_versions = [], []
+    real_coverage = service.check_coverage
+
+    def fake(avb_text, version_old, version_new, api_key=None, **kwargs):
+        seen_versions.append((version_old, version_new))
+        return {"updates": [_update("§ 4.1", "4.1", "x", "y")],
+                "usage": {"estimated_cost_usd": 0.25, "elapsed_seconds": 1.5}}
+
+    def recording_coverage(text, updates, version_old, version_new):
+        if "§ 3.1" not in text:  # nur der Golden-Fall (RESULT_TEXT der Ergebnisansicht enthaelt § 3.1)
+            coverage_versions.append((version_old, version_new))
+        return real_coverage(text, updates, version_old, version_new)
+
+    _install_fake(monkeypatch, fake)
+    monkeypatch.setattr(service, "check_coverage", recording_coverage)
+    at = _golden_app(monkeypatch, tmp_path, [{"document": "Fall_A.docx", "file_path": "Fall_A.docx",
+                                              "note": "synthetisch"}], files=["Fall_A.docx"])
+    seen_versions.clear()
+    coverage_versions.clear()
+
+    at.button(key="gt_run").click()
+    at.run()
+
+    assert not at.exception
+    assert _metric(at, "Gesamtdauer") == "1.5s"
+    assert seen_versions == [("A_OLD", "B_NEW")]
+    assert coverage_versions == [("A_OLD", "B_NEW")]
+
+
+def test_ac_svc_05_smoke_golden_unloadable_message_contains_error_reason(monkeypatch, tmp_path, smoke_env):
+    at = _golden_app(monkeypatch, tmp_path, [{"document": "Fehlt_AVB.docx",
+                                              "file_path": "tmp_nicht_vorhanden/Fehlt_AVB.docx",
+                                              "note": "synthetisch"}])
+
+    at.button(key="gt_run").click()
+    at.run()
+
+    assert not at.exception
+    (message,) = [e.value for e in at.error if "nicht laden" in e.value]
+    assert message.startswith("Konnte Fehlt_AVB.docx nicht laden: ")
+    assert "tmp_nicht_vorhanden" in message.split("nicht laden: ", 1)[1]
+
+
+# ---------------------------------------------------------------------------
+# Architektur, Laufzeit: kein Objekt aus goae.avb ueber ein anderes goae.*-Modul (transitive Umgehung)
+# Akzeptierte Grenze: erfasst werden `from goae.X import name`, `import goae.X as a` / `from goae import X`
+# samt `a.name`. Nur Funktionen, Klassen und Module sind erkennbar (`__module__` / `__name__`),
+# Konstanten nicht. Bewusste Verschleierung (vars(), __globals__, sys.modules) ist nicht abgedeckt.
+# ---------------------------------------------------------------------------
+def _runtime_goae_names(ui_dir):
+    """Liefert (Datei, Zeile, "Modul.Name", Objekt) fuer alle Namen, die die UI aus goae.*-Modulen
+    ausser goae.service und goae.avb.* bezieht (die beiden hat die AST-Pruefung)."""
+    import importlib
+
+    def skip(module):
+        return not (module == "goae" or module.startswith("goae.")) or module == "goae.service" or _is_avb(module)
+
+    found = []
+    for path in sorted(Path(ui_dir).glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        aliases = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                module = _resolve_relative(path, node) if node.level else (node.module or "")
+                if skip(module) and module != "goae":
+                    continue
+                for a in node.names:
+                    if a.name == "*":
+                        continue
+                    try:
+                        obj = getattr(importlib.import_module(module), a.name)
+                    except AttributeError:
+                        obj = importlib.import_module(f"{module}.{a.name}")
+                    if isinstance(obj, type(importlib)) and not _is_avb(obj.__name__):
+                        if not skip(obj.__name__):
+                            aliases[a.asname or a.name] = obj
+                    elif module != "goae":  # Funktion, Klasse, Konstante oder ein avb-Modul als Re-Export
+                        found.append((path.name, node.lineno, f"{module}.{a.name}", obj))
+            elif isinstance(node, ast.Import):
+                for a in node.names:
+                    if a.asname and not skip(a.name):
+                        aliases[a.asname] = importlib.import_module(a.name)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in aliases:
+                module = aliases[node.value.id]
+                if hasattr(module, node.attr):
+                    found.append((path.name, node.lineno, f"{module.__name__}.{node.attr}",
+                                  getattr(module, node.attr)))
+    return found
+
+
+def _transitive_avb_objects(ui_dir):
+    bad = []
+    for fname, line, label, obj in _runtime_goae_names(ui_dir):
+        if isinstance(obj, type(ast)):
+            owner, origin = obj.__name__, (obj.__name__, None)
+        else:
+            owner = getattr(obj, "__module__", None)
+            origin = (owner, getattr(obj, "__name__", None))
+        if isinstance(owner, str) and _is_avb(owner) and origin not in ALLOWED_AVB_IMPORTS:
+            bad.append(f"{fname}:{line} {label} stammt aus {owner}")
+    return bad
+
+
+def test_ac_svc_05_ui_gets_no_avb_objects_through_other_goae_modules():
+    bad = _transitive_avb_objects(UI_DIR)
+    assert not bad, "Objekte aus goae.avb ueber andere Module in goae.ui: " + "; ".join(bad)
+
+
+def test_ac_svc_05_transitive_check_sees_the_real_ui_names():
+    """Absicherung gegen Leerlauf: bekannte Namen und Modul-Aliase der UI werden aufgeloest."""
+    labels = {label for _, _, label, _ in _runtime_goae_names(UI_DIR)}
+    assert labels >= {"goae.core.db.list_versions", "goae.core.doc_convert.convert_doc_to_docx",
+                      "goae.ui.diff_viewer.build_diff_html"}
+    assert any(label.startswith("goae.core.llm_logger.") for label in labels)
+
+
+def test_ac_svc_05_transitive_check_catches_reexport_through_other_module(tmp_path, monkeypatch):
+    """Gegenprobe: synthetischer Re-Export aus goae.avb ueber goae.core.llm_logger wird gefunden."""
+    from goae.avb import avb_coverage_check, avb_updater
+    from goae.core import llm_logger
+
+    monkeypatch.setattr(llm_logger, "check_coverage", avb_coverage_check.check_coverage, raising=False)
+    monkeypatch.setattr(llm_logger, "avb_updater", avb_updater, raising=False)
+    monkeypatch.setattr(llm_logger, "goae_basis_labels", avb_updater.goae_basis_labels, raising=False)
+    ui = tmp_path / "ui"
+    ui.mkdir()
+    (ui / "a.py").write_text("from goae.core.llm_logger import check_coverage\n", encoding="utf-8")
+    (ui / "b.py").write_text("from goae.core.llm_logger import avb_updater\n", encoding="utf-8")
+    (ui / "c.py").write_text("from goae.core import llm_logger as ll\nll.check_coverage\n", encoding="utf-8")
+    (ui / "d.py").write_text("from goae.core.llm_logger import goae_basis_labels\n"
+                             "from goae.core.db import list_versions\n", encoding="utf-8")
+    bad = "\n".join(_transitive_avb_objects(ui))
+    assert "a.py:1 goae.core.llm_logger.check_coverage stammt aus goae.avb.avb_coverage_check" in bad
+    assert "b.py:1 goae.core.llm_logger.avb_updater stammt aus goae.avb.avb_updater" in bad
+    assert "c.py:2 goae.core.llm_logger.check_coverage" in bad
+    # erlaubter Name (Allowlist) und unverdaechtige Namen bleiben unbeanstandet
+    assert "d.py" not in bad

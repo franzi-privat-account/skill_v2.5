@@ -819,3 +819,65 @@ def test_ac_svc_06_pdf_reference_document_is_loaded(tmp_path, versions):
     assert out["not_loadable"] == []
     assert len(out["results"]) == 1
     assert "Synthetic reference text" in seen[0]["text"]
+
+
+# --- Runde 2 (Fix 2): Sortierung, Ergebnisfelder, Versionsreihenfolge im Golden-Lauf -------------
+
+SORT_TEXT = (
+    "Zehn Zehnter Absatz.\nNeun Neunter Absatz.\nZwei-zehn Absatz.\nZwei-neun Absatz.\n"
+    "Ohne Nummer Absatz.\nNull-fuenf Absatz."
+)
+
+
+def _sort_result(updates):
+    return {"name": "Sort_AVB.docx", "text": SORT_TEXT, "updates": updates}
+
+
+def test_ac_svc_02_split_proposals_sorts_numerically_not_as_strings():
+    updates = [
+        _update("§ 10", "10", "Zehn Zehnter Absatz.", "A"),
+        _update("§ 2.10", "2.10", "Zwei-zehn Absatz.", "B"),
+        _update("§ 9", "9", "Neun Neunter Absatz.", "C"),
+        _update("§ 2.9", "2.9", "Zwei-neun Absatz.", "D"),
+    ]
+    valid, rejected = service.split_proposals(_sort_result(updates))
+    assert rejected == []
+    assert [p.clause_reference for p in valid] == ["§ 2.9", "§ 2.10", "§ 9", "§ 10"]
+
+
+def test_ac_svc_02_split_proposals_falls_back_to_clause_reference_without_section():
+    updates = [
+        _update("§ 1.2", "1.2", "Zehn Zehnter Absatz.", "A"),
+        _update("§ 0.5", "", "Null-fuenf Absatz.", "B"),
+        _update("Anhang", "", "Ohne Nummer Absatz.", "C"),
+    ]
+    valid, _ = service.split_proposals(_sort_result(updates))
+    # ohne Fallback stuende "§ 0.5" hinter "§ 1.2"; ohne jede Nummer kommt die Klausel zuletzt
+    assert [p.clause_reference for p in valid] == ["§ 0.5", "§ 1.2", "Anhang"]
+
+
+def test_ac_svc_02_result_carries_current_model_and_empty_usage_without_usage_in_response(isolated_llm_log):
+    other = next(m for m in isolated_llm_log.MODELS if m != isolated_llm_log.DEFAULT_MODEL)
+    isolated_llm_log.set_model(other)
+
+    def fake(avb_text, version_old, version_new, api_key=None, on_profiler_done=None, requirements_block=None):
+        return {"updates": []}
+
+    result = service.analyze_document(_doc(), V_OLD, V_NEW, analyze_fn=fake)
+    assert result["model"] == other != isolated_llm_log.DEFAULT_MODEL
+    assert result["usage"] == {}
+
+
+def test_ac_svc_06_golden_check_coverage_gets_old_version_first(tmp_path, make_db):
+    """Ziffer 3 gibt es nur in der alten Version. "unveraendert" gegen eine gestrichene Ziffer ist ein
+    Faktenwiderspruch, aber nur bei richtiger Versionsreihenfolge."""
+    make_db(V_OLD, [("1", "Beratung", 5.0, "K"), ("3", "Besuch", 5.0, "K")])
+    make_db(V_NEW, [("1", "Beratung", 5.0, "K")])
+    _write_docx(tmp_path, "Fall_A.docx")
+    updates = [_update("§ 4.1", "4.1", "x", "y", related_goae_codes=["3"], reasoning="Ziffer 3 ist unverändert.")]
+    out = service.run_golden_test_set({"cases": [_golden_case()]}, V_OLD, V_NEW,
+                                      analyze_fn=_golden_fake(updates), root=tmp_path)
+    (r,) = out["results"]
+    assert r["passed"] is False
+    assert r["reasons"] == ["1 Faktenwidersprüche"]
+    assert "gestrichen" in r["coverage"].factual_errors[0]
