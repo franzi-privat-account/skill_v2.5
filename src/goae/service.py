@@ -11,7 +11,13 @@ from typing import Callable, Optional
 
 from goae.avb.avb_coverage_check import CoverageReport, check_coverage
 from goae.avb.avb_requirements import check_requirement_refs, format_requirements_block
-from goae.avb.avb_updater import analyze_avb_agentic, extract_docx_text, validate_avb_updates
+from goae.avb.avb_updater import (
+    analyze_avb_agentic,
+    apply_updates_docx_inplace,
+    build_change_protocol_docx,
+    extract_docx_text,
+    validate_avb_updates,
+)
 from goae.core import llm_logger
 
 
@@ -125,3 +131,57 @@ def check_document(result: dict, version_old: str, version_new: str) -> Document
         valid, _ = split_proposals(result)
         req_check = check_requirement_refs(requirements, valid, result.get("requirement_assessment"))
     return DocumentChecks(coverage=coverage, requirements=req_check)
+
+
+@dataclass
+class ExportFiles:
+    """Ergebnis des Exports. `protocol` ist optional: scheitert nur das Protokoll, bleiben die
+    drei Word-Fassungen erhalten und `protocol_error` enthaelt die Fehlermeldung."""
+    tracked: bytes
+    clean: bytes
+    marked: bytes
+    protocol: Optional[bytes]
+    protocol_error: Optional[str]
+    warnings: list
+
+
+def export_document(
+    result: dict,
+    selected_updates: list,
+    original_proposals: list,
+    requirement_check: Optional[dict],
+) -> ExportFiles:
+    """Erzeugt die drei Word-Fassungen und das Aenderungsprotokoll.
+
+    selected_updates: ausgewaehlte Vorschlaege in finaler (ggf. HITL-angepasster) Fassung.
+    original_proposals: urspruengliche KI-Vorschlaege, positionsgleich.
+    requirement_check: `DocumentChecks.requirements` (wird nicht neu berechnet), `None` ohne Vorgaben.
+    Nur ein Fehler beim Protokoll wird gefangen; Fehler beim Bearbeiten der Word-Dateien
+    laufen nach oben.
+    """
+    raw = result["raw_bytes"]
+    clean, clean_warnings = apply_updates_docx_inplace(raw, selected_updates, mark_changes=False)
+    marked, marked_warnings = apply_updates_docx_inplace(raw, selected_updates, mark_changes=True)
+    tracked, tracked_warnings = apply_updates_docx_inplace(raw, selected_updates, track_changes=True)
+    warnings = sorted(set(clean_warnings + marked_warnings + tracked_warnings))
+
+    protocol, protocol_error = None, None
+    try:
+        protocol = build_change_protocol_docx(
+            result["name"],
+            selected_updates,
+            original_proposals,
+            meta={
+                "goae_old": result.get("version_old", ""),
+                "goae_new": result.get("version_new", ""),
+                "model": result.get("model", ""),
+                "requirements_sources": result.get("requirement_sources") or [],
+            },
+            requirement_checks=requirement_check["checks"] if requirement_check else None,
+            requirement_gaps=result.get("requirement_gaps") if requirement_check else None,
+        )
+    except Exception as e:
+        protocol_error = str(e)
+
+    return ExportFiles(tracked=tracked, clean=clean, marked=marked, protocol=protocol,
+                       protocol_error=protocol_error, warnings=warnings)

@@ -253,3 +253,112 @@ def test_ac_svc_03_no_requirement_check_without_requirements(versions):
 def test_ac_svc_03_versions_are_required_parameters(versions):
     with pytest.raises(TypeError):
         service.check_document(_check_result([]))
+
+
+# --- AC-SVC-04: Export ---
+
+EXPORT_TEXT = (
+    "§ 2.1 Die Erstattung erfolgt nach GoÄ in der bisherigen Fassung.\n"
+    "§ 4.1 Leistungen werden nach Ziffer 1 erstattet."
+)
+NEW_21 = "Die Erstattung erfolgt nach der GoÄ 2026 mit Faktor Alpha."
+NEW_41 = "Leistungen werden nach Ziffer 1 in neuer Fassung Beta erstattet."
+ORIG_21 = "Die Erstattung erfolgt nach GoÄ in der bisherigen Fassung."
+ORIG_41 = "Leistungen werden nach Ziffer 1 erstattet."
+
+
+def _export_result(requirements=None, gaps=None):
+    updates = [
+        _update("§ 2.1", "2.1", ORIG_21, NEW_21, applied_requirements=["VG-01"]),
+        _update("§ 4.1", "4.1", ORIG_41, NEW_41),
+    ]
+    return {
+        "name": "Export_AVB.docx", "text": EXPORT_TEXT, "updates": updates,
+        "raw_bytes": _docx_bytes(EXPORT_TEXT.split("\n")),
+        "requirements": requirements or [], "requirement_sources": ["Quelle.docx"] if requirements else [],
+        "requirement_gaps": gaps or [], "requirement_assessment": [],
+        "version_old": V_OLD, "version_new": V_NEW, "model": "test-modell",
+    }
+
+
+def _valid(result):
+    valid, _ = service.split_proposals(result)
+    assert len(valid) == 2
+    return valid
+
+
+def _all_text(data: bytes) -> str:
+    """Alle Textknoten des Body (w:t und w:delText) plus Tabellen, in Dokumentreihenfolge."""
+    d = docx.Document(io.BytesIO(data))
+    ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    return "".join(n.text or "" for n in d.element.body.iter() if n.tag in (ns + "t", ns + "delText"))
+
+
+def _xml(data: bytes) -> str:
+    return docx.Document(io.BytesIO(data)).element.xml
+
+
+def test_ac_svc_04_export_creates_three_word_files_and_protocol():
+    result = _export_result()
+    valid = _valid(result)
+    files = service.export_document(result, valid, [u.proposed_text for u in valid], None)
+    assert files.protocol_error is None
+    tracked, clean, marked = (_all_text(b) for b in (files.tracked, files.clean, files.marked))
+    for text in (tracked, clean, marked):
+        assert NEW_21 in text and NEW_41 in text
+    assert "<w:ins " in _xml(files.tracked) and "<w:del " in _xml(files.tracked)
+    assert ORIG_21 not in clean and ORIG_41 not in clean
+    assert files.protocol is not None
+    docx.Document(io.BytesIO(files.protocol))
+
+
+def test_ac_svc_04_only_selected_proposals_are_exported():
+    result = _export_result()
+    valid = _valid(result)
+    chosen = [valid[0]]
+    files = service.export_document(result, chosen, [chosen[0].proposed_text], None)
+    for data in (files.tracked, files.clean, files.marked, files.protocol):
+        text = _all_text(data)
+        assert NEW_21 in text
+        assert NEW_41 not in text
+
+
+def test_ac_svc_04_protocol_contains_clause_reference_and_edited_text():
+    result = _export_result()
+    valid = _valid(result)
+    from dataclasses import replace
+    edited = replace(valid[0], proposed_text="Von der Fachabteilung angepasste Formulierung Gamma.")
+    files = service.export_document(result, [edited], [valid[0].proposed_text], None)
+    text = _all_text(files.protocol)
+    assert "§ 2.1" in text
+    assert "Von der Fachabteilung angepasste Formulierung Gamma." in text
+    assert NEW_21 in text  # urspruenglicher KI-Vorschlag
+    assert "Von der Fachabteilung angepasste Formulierung Gamma." in _all_text(files.clean)
+
+
+def test_ac_svc_04_protocol_lists_active_requirements_and_gaps(versions):
+    reqs = _reqs()[:2]
+    result = _export_result(requirements=reqs, gaps=[{"gap_topic": "Lückenthema Delta"}])
+    valid = _valid(result)
+    checks = service.check_document(result, V_OLD, V_NEW)
+    files = service.export_document(result, valid, [u.proposed_text for u in valid], checks.requirements)
+    text = _all_text(files.protocol)
+    assert "Abdeckung der Kundenvorgaben" in text
+    assert "VG-01" in text and "VG-02" in text
+    assert "Angewendet in" in text
+    assert "Lückenthema Delta" in text
+
+
+def test_ac_svc_04_protocol_failure_keeps_three_word_files(monkeypatch):
+    result = _export_result()
+    valid = _valid(result)
+
+    def _fail(*args, **kwargs):
+        raise RuntimeError("Protokoll kaputt")
+
+    monkeypatch.setattr(service, "build_change_protocol_docx", _fail)
+    files = service.export_document(result, valid, [u.proposed_text for u in valid], None)
+    assert files.protocol is None
+    assert "Protokoll kaputt" in files.protocol_error
+    for data in (files.tracked, files.clean, files.marked):
+        assert NEW_21 in _all_text(data)
