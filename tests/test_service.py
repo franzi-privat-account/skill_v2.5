@@ -312,6 +312,30 @@ def test_ac_svc_04_export_creates_three_word_files_and_protocol():
     docx.Document(io.BytesIO(files.protocol))
 
 
+def _all_parts_xml(data: bytes) -> str:
+    """XML aller Teile des Pakets (Body, Kommentare), damit commentReference und comments gefunden werden."""
+    import zipfile
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        return "".join(z.read(n).decode("utf-8") for n in z.namelist() if n.endswith(".xml"))
+
+
+def test_ac_svc_04_marked_version_differs_from_clean_and_tracked():
+    result = _export_result()
+    valid = _valid(result)
+    files = service.export_document(result, valid, [u.proposed_text for u in valid], None)
+    marked, clean, tracked = (_xml(b) for b in (files.marked, files.clean, files.tracked))
+    assert "<w:highlight " in marked and "commentReference" in marked
+    assert "<w:highlight " not in clean and "commentReference" not in clean
+    assert "<w:ins " not in marked and "<w:del " not in marked
+    assert "<w:ins " not in clean and "<w:del " not in clean
+    assert "<w:ins " in tracked and "<w:del " in tracked
+    assert "<w:highlight " not in tracked
+    assert files.marked != files.clean != files.tracked
+    # Begruendung als Word-Kommentar nur in der markierten Fassung
+    assert "synthetisch" in _all_parts_xml(files.marked)
+    assert "synthetisch" not in _all_parts_xml(files.clean)
+
+
 def test_ac_svc_04_only_selected_proposals_are_exported():
     result = _export_result()
     valid = _valid(result)
