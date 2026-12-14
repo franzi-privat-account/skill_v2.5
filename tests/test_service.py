@@ -362,3 +362,138 @@ def test_ac_svc_04_protocol_failure_keeps_three_word_files(monkeypatch):
     assert "Protokoll kaputt" in files.protocol_error
     for data in (files.tracked, files.clean, files.marked):
         assert NEW_21 in _all_text(data)
+
+
+# --- AC-SVC-01: Lauf ohne Streamlit (eigener Subprozess) -----------------------------------
+# Hinweis (A17): Dieser Test ersetzt den Feature-Test mit einem Beispiel-AVB nicht. Er arbeitet nur
+# mit einem synthetischen .docx und ohne echten Modellzugang.
+
+_NO_STREAMLIT_SCRIPT = r'''
+import sys
+sys.modules["streamlit"] = None
+import dotenv
+dotenv.load_dotenv = lambda *a, **k: False  # keine echte .env laden (goae.config ruft das beim Import)
+
+import io, os, pathlib
+import docx
+
+tmp = pathlib.Path(sys.argv[1])
+mode = sys.argv[2]
+
+if mode == "probe":
+    try:
+        import goae.ui.llm_log_view  # importiert streamlit
+    except ModuleNotFoundError as e:
+        print("PROBE_MODULE_NOT_FOUND", e.name)
+        sys.exit(0)
+    print("PROBE_IMPORTED")
+    sys.exit(3)
+
+from goae.core import db, llm_logger
+db.DB_PATH = tmp / "svc.db"
+llm_logger.LOG_DIR = tmp / "logs"
+llm_logger.LOG_FILE = tmp / "logs" / "llm_calls.jsonl"
+
+import anthropic
+from goae import service
+
+
+def boom(*a, **k):
+    raise AssertionError("Echter Modell- oder Client-Aufruf")
+
+
+anthropic.Anthropic = boom
+service.analyze_avb_agentic = boom
+
+conn = db.get_connection()
+for version in ("OLD", "NEW"):
+    for code, text in (("1", "Beratung"), ("2", "Untersuchung")):
+        conn.execute(
+            "INSERT INTO goae_chunks(version, code, chapter, raw_text, fee_value, fee_currency) "
+            "VALUES (?, ?, ?, ?, ?, ?)", (version, code, "K", text, 5.0, "EUR"))
+        conn.execute("INSERT INTO goae_fts(version, code, raw_text) VALUES (?, ?, ?)", (version, code, text))
+conn.commit()
+conn.close()
+
+ORIG = "Die Erstattung erfolgt nach Ziffer 1 und Ziffer 2 in der bisherigen Fassung."
+NEW = "Die Erstattung erfolgt nach der neuen GoÄ mit Faktor Alpha."
+paragraphs = ["§ 2.1 " + ORIG, "§ 9 Sonstiges."]
+d = docx.Document()
+for p in paragraphs:
+    d.add_paragraph(p)
+buf = io.BytesIO()
+d.save(buf)
+
+def all_text(data):
+    body = docx.Document(io.BytesIO(data)).element.body
+    ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    return "".join(n.text or "" for n in body.iter() if n.tag in (ns + "t", ns + "delText"))
+
+def upd(clause, section, original, proposed):
+    return {"clause_reference": clause, "document_section": section, "original_excerpt": original,
+            "proposed_text": proposed, "reasoning": "synthetisch", "related_goae_codes": ["1"],
+            "related_general_provisions": []}
+
+seen_keys = []
+
+def fake(avb_text, version_old, version_new, api_key=None, on_profiler_done=None, requirements_block=None):
+    seen_keys.append(api_key)
+    return {"updates": [upd("§ 2.1", "2.1", ORIG, NEW), upd("§ 9", "9", "Ausgedachtes Zitat", "Neu")],
+            "usage": {}}
+
+key = os.environ["ANTHROPIC_API_KEY"]
+doc = service.read_document("Synthetisch.docx", buf.getvalue())
+assert "§ 2.1 " + ORIG in doc["text"], doc["text"]
+result = service.analyze_document(doc, "OLD", "NEW", api_key=key, analyze_fn=fake)
+assert seen_keys == [key]
+valid, rejected = service.split_proposals(result)
+assert [p.clause_reference for p in valid] == ["§ 2.1"], valid
+assert [p.clause_reference for p in rejected] == ["§ 9"], rejected
+checks = service.check_document(result, "OLD", "NEW")
+assert checks.coverage.missed_codes == {"2"}, checks.coverage.missed_codes
+assert checks.requirements is None
+files = service.export_document(result, valid, [u.proposed_text for u in valid], checks.requirements)
+assert files.protocol_error is None, files.protocol_error
+for data in (files.tracked, files.clean, files.marked, files.protocol):
+    assert data and len(data) > 0
+    assert NEW in all_text(data), "neue Formulierung fehlt"
+assert ORIG not in all_text(files.clean)
+log_text = llm_logger.LOG_FILE.read_text(encoding="utf-8")
+assert key not in log_text and "validation" in log_text
+
+assert sys.modules.get("streamlit") is None
+assert not [m for m in sys.modules if m.startswith("streamlit.")]
+print("OK")
+'''
+
+
+def _run_no_streamlit(tmp_path, mode):
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    script = tmp_path / "run_without_streamlit.py"
+    script.write_text(_NO_STREAMLIT_SCRIPT, encoding="utf-8")
+    src = str(Path(__file__).resolve().parents[1] / "src")
+    env = os.environ.copy()
+    env["ANTHROPIC_API_KEY"] = "sk-" + "ant-" + "y" * 30  # Fake, zur Laufzeit gebaut
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONPATH"] = os.pathsep.join(p for p in (src, env.get("PYTHONPATH")) if p)
+    return subprocess.run(
+        [sys.executable, str(script), str(tmp_path), mode], cwd=tmp_path, env=env,
+        capture_output=True, encoding="utf-8", errors="replace", timeout=120,
+    )
+
+
+def test_ac_svc_01_service_runs_analysis_check_export_without_streamlit(tmp_path):
+    proc = _run_no_streamlit(tmp_path, "run")
+    assert proc.returncode == 0, f"stdout={proc.stdout}\nstderr={proc.stderr[-2000:]}"
+    assert proc.stdout.strip().endswith("OK")
+
+
+def test_ac_svc_01_counter_probe_ui_module_needs_streamlit(tmp_path):
+    """Gegenprobe: Mit gesperrtem streamlit scheitert der Import eines UI-Moduls."""
+    proc = _run_no_streamlit(tmp_path, "probe")
+    assert proc.returncode == 0, f"stdout={proc.stdout}\nstderr={proc.stderr[-2000:]}"
+    assert "PROBE_MODULE_NOT_FOUND streamlit" in proc.stdout
