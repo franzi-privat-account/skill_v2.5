@@ -276,3 +276,130 @@ def test_ac_svc_05_smoke_golden_expander_reports_unloadable_case(monkeypatch, tm
     errors = [e.value for e in at.error]
     assert any("nicht laden" in e and "Fehlt_AVB.docx" in e for e in errors)
     assert _metric(at, "Bestanden") == "0 / 0"
+
+
+# ---------------------------------------------------------------------------
+# Architektur: Oberflaeche importiert aus goae.avb nur Allowlist (AST)
+# ---------------------------------------------------------------------------
+import ast
+
+UI_DIR = ROOT / "src" / "goae" / "ui"
+
+# (Modul, Name). Fest, keine Platzhalter.
+ALLOWED_AVB_IMPORTS = {
+    # Anzeige-Helfer und Funktionen des Richtlinien-Reiters (keine Analyse-, Pruef- oder Exportfunktionen)
+    ("goae.avb.avb_updater", "goae_basis_labels"),
+    ("goae.avb.avb_updater", "get_provision_by_topic"),
+    ("goae.avb.avb_requirements", "STATUS_LABELS"),
+    ("goae.avb.avb_requirements", "ORIGIN_LABELS"),
+    ("goae.avb.avb_requirements", "REVIEW_STATUS_LABELS"),
+    ("goae.avb.avb_requirements", "extract_requirements_text"),
+    ("goae.avb.avb_requirements", "parse_requirements"),
+    ("goae.avb.avb_requirements", "merge_requirement_sets"),
+    ("goae.avb.avb_requirements", "make_new_requirement"),
+    ("goae.avb.avb_requirements", "static_checks"),
+    ("goae.avb.avb_requirements", "review_requirements_llm"),
+    ("goae.avb.avb_requirements", "build_requirements_docx"),
+    # Uebergangseintraege, werden in Task 10 gestrichen
+    ("goae.avb.avb_coverage_check", "check_coverage"),
+    ("goae.avb.avb_requirements", "check_requirement_refs"),
+    ("goae.avb.avb_updater", "apply_updates_docx_inplace"),
+    ("goae.avb.avb_updater", "build_change_protocol_docx"),
+}
+
+
+def _ui_modules():
+    return sorted(UI_DIR.glob("*.py"))
+
+
+def _resolve_relative(path: Path, node: ast.ImportFrom) -> str:
+    """Loest einen relativen Import gegen das Paket goae.ui auf."""
+    parts = ["goae", "ui"]
+    base = parts[: len(parts) - (node.level - 1)]
+    return ".".join(base + ([node.module] if node.module else []))
+
+
+def _is_avb(module: str) -> bool:
+    return module == "goae.avb" or module.startswith("goae.avb.")
+
+
+def _collect_ui_imports():
+    """Liefert (erfasste avb-Importe als (Datei, Modul, Name), Verstoesse als Texte)."""
+    found, violations = [], []
+    for path in _ui_modules():
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for a in node.names:
+                    if a.name == "goae":
+                        violations.append(f"{path.name}:{node.lineno} bare 'import goae'")
+                    elif _is_avb(a.name):
+                        found.append((path.name, a.name, None, node.lineno))
+            elif isinstance(node, ast.ImportFrom):
+                module = _resolve_relative(path, node) if node.level else (node.module or "")
+                names = [a.name for a in node.names]
+                if module == "goae" and ("avb" in names or "*" in names):
+                    violations.append(f"{path.name}:{node.lineno} 'from goae import avb'")
+                elif _is_avb(module):
+                    for n in names:
+                        found.append((path.name, module, n, node.lineno))
+            elif isinstance(node, ast.Call):
+                fn = node.func
+                fname = fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, "id", "")
+                if fname in ("import_module", "__import__") and node.args:
+                    arg = node.args[0]
+                    if isinstance(arg, ast.Constant) and isinstance(arg.value, str) and \
+                            (arg.value == "goae" or _is_avb(arg.value)):
+                        violations.append(f"{path.name}:{node.lineno} dynamischer Import {arg.value!r}")
+    return found, violations
+
+
+def test_ac_svc_05_ui_imports_from_avb_only_allowlisted_names():
+    found, _ = _collect_ui_imports()
+    not_allowed = [
+        f"{f}:{line} from {mod} import {name}" if name else f"{f}:{line} import {mod}"
+        for f, mod, name, line in found
+        if (mod, name) not in ALLOWED_AVB_IMPORTS
+    ]
+    assert not not_allowed, "Nicht erlaubte Importe aus goae.avb in goae.ui: " + "; ".join(not_allowed)
+
+
+def test_ac_svc_05_ui_has_no_module_or_dynamic_imports_of_avb():
+    _, violations = _collect_ui_imports()
+    assert not violations, "; ".join(violations)
+
+
+def test_ac_svc_05_ui_imports_goae_service():
+    tree = ast.parse((UI_DIR / "app.py").read_text(encoding="utf-8"))
+    imported = any(
+        (isinstance(n, ast.ImportFrom) and n.module == "goae" and any(a.name == "service" for a in n.names))
+        or (isinstance(n, ast.ImportFrom) and n.module == "goae.service")
+        or (isinstance(n, ast.Import) and any(a.name == "goae.service" for a in n.names))
+        for n in ast.walk(tree)
+    )
+    assert imported, "app.py muss goae.service importieren"
+
+
+def test_ac_svc_05_allowlist_detector_catches_all_forms(tmp_path, monkeypatch):
+    """Gegenprobe: Der Detektor erfasst alle verbotenen Importformen."""
+    import sys
+    mod = sys.modules[__name__]
+    ui = tmp_path / "ui"
+    ui.mkdir()
+    (ui / "x.py").write_text(
+        "import goae\n"
+        "import goae.avb.avb_updater as u\n"
+        "from goae import avb\n"
+        "from goae.avb import avb_updater\n"
+        "from goae.avb.avb_updater import analyze_avb_agentic\n"
+        "import importlib\n"
+        "importlib.import_module('goae.avb.avb_updater')\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(mod, "UI_DIR", ui)
+    found, violations = _collect_ui_imports()
+    assert len(violations) == 3
+    assert {(m, n) for _, m, n, _ in found} == {
+        ("goae.avb.avb_updater", None), ("goae.avb", "avb_updater"),
+        ("goae.avb.avb_updater", "analyze_avb_agentic"),
+    }

@@ -16,6 +16,7 @@ from goae.avb.avb_updater import (
     analyze_avb_agentic,
     apply_updates_docx_inplace,
     build_change_protocol_docx,
+    build_goae_reform_summary,  # noqa: F401  (weitergereicht an die Oberflaeche)
     extract_docx_text,
     validate_avb_updates,
 )

@@ -38,10 +38,6 @@ from goae.ui.diff_viewer import build_diff_html, build_document_view_html, build
 from goae.core.db import list_versions, get_chunk, list_codes, list_codes_by_chapter, search_fulltext, get_review_items, compare_versions, update_chunk
 from goae.avb.avb_coverage_check import check_coverage
 from goae.avb.avb_updater import (
-    analyze_avb_agentic,
-    validate_avb_updates,
-    build_goae_reform_summary,
-    extract_docx_text,
     get_provision_by_topic,
     apply_updates_docx_inplace,
     build_change_protocol_docx,
@@ -54,7 +50,6 @@ from goae.avb.avb_requirements import (
     extract_requirements_text,
     parse_requirements,
     merge_requirement_sets,
-    format_requirements_block,
     check_requirement_refs,
     make_new_requirement,
     static_checks,
@@ -743,8 +738,7 @@ def _avb_upload_and_analyze(uploaded_files, requirements, requirement_sources):
                         cache[cache_key] = convert_doc_to_docx(raw_bytes)
                 raw_bytes = cache[cache_key]
                 name = name[:-4] + ".docx"
-            avb_text = extract_docx_text(io.BytesIO(raw_bytes))
-            parsed_docs.append({"name": name, "text": avb_text, "raw_bytes": raw_bytes})
+            parsed_docs.append(service.read_document(name, raw_bytes))
         except Exception as e:
             st.error(f"Dokument '{uploaded.name}' konnte nicht gelesen werden: {e}")
 
@@ -771,11 +765,10 @@ def _avb_upload_and_analyze(uploaded_files, requirements, requirement_sources):
             return
 
         comparison = compare_versions(version_old, version_new)
-        reform_summary = build_goae_reform_summary(comparison)
+        reform_summary = service.build_goae_reform_summary(comparison)
 
         st.session_state["avb_docs"] = parsed_docs
         st.session_state["avb_results"] = []
-        requirements_block = format_requirements_block(requirements) if requirements else None
 
         n_docs = len(parsed_docs)
         progress_bar = st.progress(0, text="Start …")
@@ -787,11 +780,6 @@ def _avb_upload_and_analyze(uploaded_files, requirements, requirement_sources):
             for i, doc in enumerate(parsed_docs):
                 base = i / n_docs
                 step = 1 / n_docs
-                profiler_usage = None
-                updater_usage = None
-                profiled_codes = None
-                profiled_concepts = None
-
                 _set_progress(base, f"Dokument {i + 1}/{n_docs} ({doc['name']}): Agent 1 (Profiler) läuft …")
 
                 def _on_profiler_done(codes, concepts, _base=base, _step=step, _i=i, _name=doc["name"]):
@@ -801,46 +789,15 @@ def _avb_upload_and_analyze(uploaded_files, requirements, requirement_sources):
                         f"[{len(codes)} Ziffer(n), {len(concepts)} Konzept(e) erkannt] …",
                     )
 
-                with llm_logger.run("GoÄ-Analyse", document=doc["name"],
-                                    version_old=version_old, version_new=version_new,
-                                    requirements=", ".join(requirement_sources) or "keine"):
-                    response = analyze_avb_agentic(
-                        doc["text"], version_old, version_new, api_key=api_key,
-                        on_profiler_done=_on_profiler_done,
-                        requirements_block=requirements_block,
-                    )
-                    llm_logger.log_event("GoÄ Validierung (deterministisch)", "validation", {
-                        "proposals": [
-                            {"clause": u.clause_reference, "section": u.document_section, "valid": u.valid,
-                             "found_in_document": u.found_in_document, "is_noop": u.is_noop, "note": u.note}
-                            for u in validate_avb_updates(doc["text"], response["updates"])
-                        ],
-                    })
-                updates = response["updates"]
-                usage = response.get("usage", {})
-                profiler_usage = response.get("profiler_usage")
-                updater_usage = response.get("updater_usage")
-                profiled_codes = response.get("profiled_codes")
-                profiled_concepts = response.get("profiled_concepts")
-
-                st.session_state["avb_results"].append({
-                    "name": doc["name"],
-                    "text": doc["text"],
-                    "updates": updates,
-                    "usage": usage,
-                    "profiler_usage": profiler_usage,
-                    "updater_usage": updater_usage,
-                    "profiled_codes": profiled_codes,
-                    "profiled_concepts": profiled_concepts,
-                    "raw_bytes": doc["raw_bytes"],
-                    "requirements": requirements,
-                    "requirement_sources": requirement_sources,
-                    "requirement_gaps": response.get("requirement_gaps", []) if requirements else [],
-                    "requirement_assessment": response.get("requirement_assessment", []) if requirements else [],
-                    "version_old": version_old,
-                    "version_new": version_new,
-                    "model": llm_logger.current_model(),
-                })
+                result = service.analyze_document(
+                    doc, version_old, version_new,
+                    requirements=requirements,
+                    requirement_sources=requirement_sources,
+                    api_key=api_key,
+                    on_profiler_done=_on_profiler_done,
+                )
+                result.pop("proposals", None)  # nur Rueckgabe fuer Aufrufer ohne Oberflaeche
+                st.session_state["avb_results"].append(result)
                 _set_progress((i + 1) / n_docs, f"Dokument {i + 1}/{n_docs} ({doc['name']}): fertig.")
             st.session_state["avb_error"] = None
         except Exception as e:
@@ -906,22 +863,7 @@ def render_avb_tab():
         return
 
     for result in st.session_state["avb_results"]:
-        validated = validate_avb_updates(result["text"], result["updates"])
-        valid_updates = [u for u in validated if u.valid]
-        invalid_updates = [u for u in validated if not u.valid]
-
-        # Chronologisch nach Abschnittsnummer sortieren. Primaer document_section
-        # (strukturiertes Feld von Claude), Fallback auf clause_reference fuer
-        # Faelle ohne document_section (z.B. Altdaten).
-        def _clause_sort_key(u):
-            import re as _re
-            m = _re.search(r"(\d+(?:\.\d+)*)", getattr(u, "document_section", "") or "") \
-                or _re.search(r"(\d+(?:\.\d+)*)", u.clause_reference)
-            if not m:
-                return (999,)
-            return tuple(int(p) for p in m.group(1).split("."))
-
-        valid_updates.sort(key=_clause_sort_key)
+        valid_updates, invalid_updates = service.split_proposals(result)
 
         st.divider()
         st.subheader(f"📄 {result['name']}")
