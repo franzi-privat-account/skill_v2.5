@@ -600,3 +600,81 @@ def test_ac_svc_05_service_usage_detector_catches_reexport_bypass(tmp_path):
         assert f"goae.service.{name}" in joined
     assert "import *" in joined and "ohne Alias" in joined
     assert "read_document" not in joined and "export_document" not in joined
+
+
+# ---------------------------------------------------------------------------
+# Rauchtest der Oberflaeche, Runde 2: Argumente der Service-Nahtstellen (GO-4, Fix 2)
+# Die Wrapper schneiden nur mit und rufen die echte Funktion auf.
+# ---------------------------------------------------------------------------
+AI_21 = "Neuer KI-Text Alpha."
+AI_41 = "Neuer KI-Text Beta."
+HITL_41 = "Eigene HITL-Formulierung Gamma."
+
+
+def _two_valid_result():
+    """Zwei gueltige Vorschlaege (§ 2.1, § 4.1) und ein verworfener (§ 9)."""
+    result = _hand_made_result()
+    result["updates"] = [
+        _update("§ 4.1", "4.1", "Leistungen werden nach Ziffer 1 erstattet.", AI_41),
+        _update("§ 2.1", "2.1", "Die Erstattung erfolgt nach GoÄ in der bisherigen Fassung.", AI_21),
+        _update("§ 9", "9", "Dieses Zitat steht nirgends.", "Neu."),
+    ]
+    result["updates"][0]["applied_requirements"] = ["VG-01"]
+    return result
+
+
+def _app_with_result(result, state=None):
+    at = AppTest.from_file(str(APP_PATH), default_timeout=30)
+    at.query_params["view"] = "avb"
+    at.session_state["avb_results"] = [result]
+    at.session_state[f"applied_{result['name']}"] = True
+    for key, value in (state or {}).items():
+        at.session_state[key] = value
+    at.run()
+    return at
+
+
+def test_ac_svc_05_smoke_export_receives_selection_hitl_text_originals_and_requirement_check(monkeypatch, smoke_env):
+    """Argumente von service.export_document: Auswahl, HITL-Text, KI-Originale, Vorgabenpruefung."""
+    from goae import service
+
+    real_export = service.export_document
+    calls = []
+
+    def recording_export(*args, **kwargs):
+        calls.append({"args": args, "kwargs": kwargs})
+        return real_export(*args, **kwargs)
+
+    monkeypatch.setattr(service, "export_document", recording_export)
+    result = _two_valid_result()
+    # Sortiert: Index 0 = § 2.1 (abgewaehlt), Index 1 = § 4.1 (HITL-Text).
+    at = _app_with_result(result, {
+        f"approve_{RESULT_NAME}_0": False,
+        f"edit_{RESULT_NAME}_1": f"  {HITL_41}  ",
+    })
+
+    assert not at.exception
+    assert calls
+    assert not calls[-1]["kwargs"]
+    got_result, selected, originals, requirement_check = calls[-1]["args"]
+    assert got_result["name"] == RESULT_NAME
+    assert [(u.clause_reference, u.proposed_text) for u in selected] == [("§ 4.1", HITL_41)]
+    assert originals == [AI_41]
+    assert {c.requirement.id for c in requirement_check["checks"]} == {"VG-01", "VG-02"}
+    assert _download_keys(at) >= {f"dl_protocol_{RESULT_NAME}"}
+
+
+def test_ac_svc_05_smoke_export_without_deselection_gets_all_valid_in_clause_order(monkeypatch, smoke_env):
+    """Ohne Abwahl und ohne Aenderung: beide gueltigen Vorschlaege, KI-Text gleich Endtext, § 2.1 vor § 4.1."""
+    from goae import service
+
+    real_export = service.export_document
+    calls = []
+    monkeypatch.setattr(service, "export_document",
+                        lambda *a, **k: (calls.append(a), real_export(*a, **k))[1])
+    at = _app_with_result(_two_valid_result())
+
+    assert not at.exception
+    _, selected, originals, _ = calls[-1]
+    assert [(u.clause_reference, u.proposed_text) for u in selected] == [("§ 2.1", AI_21), ("§ 4.1", AI_41)]
+    assert originals == [AI_21, AI_41]
