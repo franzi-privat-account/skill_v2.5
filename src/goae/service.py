@@ -23,6 +23,14 @@ from goae.avb.avb_updater import (
 from goae.config import ROOT
 from goae.core import llm_logger
 
+# Oeffentliche Schnittstelle fuer die Oberflaeche. Die uebrigen Namen (importierte Funktionen aus
+# goae.avb) sind Implementierungsdetail; tests/test_architecture.py verbietet der UI ihre Nutzung.
+__all__ = [
+    "read_document", "analyze_document", "split_proposals", "check_document", "export_document",
+    "run_golden_test_set", "DocumentChecks", "ExportFiles",
+    "build_goae_reform_summary",  # Ausnahme: toter Code beim Analysestart in der Oberflaeche
+]
+
 
 def read_document(name: str, raw_bytes: bytes) -> dict:
     """Liest den Text eines .docx. Keine Pruefung von Typ oder Groesse (wie bisher in der Oberflaeche)."""

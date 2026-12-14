@@ -1,4 +1,5 @@
 """Architektur- und Rauchtests der Oberflaeche (GO-4). Nur synthetische Daten, kein Modellaufruf."""
+import ast
 import io
 import json
 from pathlib import Path
@@ -68,7 +69,7 @@ def smoke_env(monkeypatch, make_db, isolated_llm_log, fresh_provisions_cache):
 
 
 def _install_fake(monkeypatch, fake):
-    """Fake-Analyse in avb_updater (heutiger Importweg der app.py) und in goae.service (spaeter)."""
+    """Fake-Analyse in avb_updater und in goae.service (Importweg der Analyse)."""
     from goae import service
     from goae.avb import avb_updater
 
@@ -151,7 +152,7 @@ def test_ac_svc_05_smoke_failing_analysis_shows_api_error(monkeypatch, smoke_env
 
 
 # ---------------------------------------------------------------------------
-# Rauchtest der Oberflaeche: Ergebnisanzeige, Export, Golden-Test-Set (Task 4)
+# Rauchtest der Oberflaeche: Ergebnisanzeige, Export, Golden-Test-Set
 # Das Ergebnis wird von Hand in session_state gelegt, nicht ueber den Service.
 # ---------------------------------------------------------------------------
 RESULT_NAME = "Ergebnis_AVB.docx"
@@ -244,8 +245,7 @@ def test_ac_svc_05_smoke_protocol_failure_keeps_three_downloads(monkeypatch, smo
         raise RuntimeError("synthetischer Protokollfehler")
 
     monkeypatch.setattr(avb_updater, "build_change_protocol_docx", failing_protocol)
-    # In goae.service existiert die Funktion erst ab Task 6, daher raising=False.
-    monkeypatch.setattr(service, "build_change_protocol_docx", failing_protocol, raising=False)
+    monkeypatch.setattr(service, "build_change_protocol_docx", failing_protocol)
     at = _results_app()
 
     assert not at.exception
@@ -281,8 +281,6 @@ def test_ac_svc_05_smoke_golden_expander_reports_unloadable_case(monkeypatch, tm
 # ---------------------------------------------------------------------------
 # Architektur: Oberflaeche importiert aus goae.avb nur Allowlist (AST)
 # ---------------------------------------------------------------------------
-import ast
-
 UI_DIR = ROOT / "src" / "goae" / "ui"
 
 # (Modul, Name). Fest, keine Platzhalter.
@@ -398,3 +396,111 @@ def test_ac_svc_05_allowlist_detector_catches_all_forms(tmp_path, monkeypatch):
         ("goae.avb.avb_updater", None), ("goae.avb", "avb_updater"),
         ("goae.avb.avb_updater", "analyze_avb_agentic"),
     }
+
+
+# ---------------------------------------------------------------------------
+# Architektur: Oberflaeche nutzt aus goae.service nur die oeffentlichen Namen (AST)
+# ---------------------------------------------------------------------------
+PUBLIC_SERVICE_NAMES = {
+    "read_document", "analyze_document", "split_proposals", "check_document", "export_document",
+    "run_golden_test_set", "DocumentChecks", "ExportFiles",
+}
+# Ausnahme: toter Code beim Analysestart (vom Intent Owner belassen), nutzt die Reform-Zusammenfassung.
+SERVICE_UI_EXCEPTIONS = {"build_goae_reform_summary"}
+UI_ALLOWED_SERVICE_NAMES = PUBLIC_SERVICE_NAMES | SERVICE_UI_EXCEPTIONS
+
+
+def _collect_service_usage(ui_dir):
+    """Liefert (genutzte Service-Namen als (Datei, Zeile, Name), Verstoesse als Texte).
+
+    Erfasst `from goae.service import X`, `from goae import service as s` samt Attributzugriff `s.X`,
+    `import goae.service as s` samt `s.X`, `getattr(s, "X")` und `from goae.service import *`.
+    """
+    used, violations = [], []
+    for path in sorted(Path(ui_dir).glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        aliases = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                module = _resolve_relative(path, node) if node.level else (node.module or "")
+                if module == "goae.service":
+                    for a in node.names:
+                        if a.name == "*":
+                            violations.append(f"{path.name}:{node.lineno} from goae.service import *")
+                        else:
+                            used.append((path.name, node.lineno, a.name))
+                elif module == "goae":
+                    for a in node.names:
+                        if a.name == "service":
+                            aliases.add(a.asname or a.name)
+            elif isinstance(node, ast.Import):
+                for a in node.names:
+                    if a.name == "goae.service":
+                        if a.asname:
+                            aliases.add(a.asname)
+                        else:
+                            violations.append(f"{path.name}:{node.lineno} import goae.service ohne Alias")
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in aliases:
+                used.append((path.name, node.lineno, node.attr))
+            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "getattr" \
+                    and len(node.args) >= 2 and isinstance(node.args[0], ast.Name) and node.args[0].id in aliases:
+                arg = node.args[1]
+                if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                    used.append((path.name, node.lineno, arg.value))
+                else:
+                    violations.append(f"{path.name}:{node.lineno} getattr auf goae.service mit dynamischem Namen")
+    return used, violations
+
+
+def _not_allowed_service_usage(ui_dir):
+    used, violations = _collect_service_usage(ui_dir)
+    bad = [f"{f}:{line} goae.service.{name}" for f, line, name in used if name not in UI_ALLOWED_SERVICE_NAMES]
+    return bad + violations
+
+
+def test_ac_svc_05_ui_uses_only_public_service_names():
+    bad = _not_allowed_service_usage(UI_DIR)
+    assert not bad, "Nicht erlaubte Nutzung von goae.service in goae.ui: " + "; ".join(bad)
+
+
+def test_ac_svc_05_ui_actually_uses_service_names():
+    """Absicherung des Detektors gegen Leerlauf: die bekannten Aufrufe der Oberflaeche werden erfasst."""
+    used, _ = _collect_service_usage(UI_DIR)
+    assert {n for _, _, n in used} >= {"read_document", "analyze_document", "split_proposals",
+                                       "check_document", "export_document", "run_golden_test_set"}
+
+
+def test_ac_svc_05_service_all_lists_exactly_the_allowed_names():
+    from goae import service
+    assert set(service.__all__) == UI_ALLOWED_SERVICE_NAMES
+    for name in service.__all__:
+        assert hasattr(service, name)
+
+
+def test_ac_svc_05_service_usage_detector_catches_reexport_bypass(tmp_path):
+    """Gegenprobe: Umgehung ueber Re-Exporte der Service-Schicht wird in allen Formen erkannt."""
+    ui = tmp_path / "ui"
+    ui.mkdir()
+    (ui / "a.py").write_text(
+        "from goae.service import check_coverage\n"
+        "from goae.service import read_document\n"
+        "from goae import service\n"
+        "service.apply_updates_docx_inplace(b'', [])\n"
+        "service.export_document()\n"
+        "getattr(service, 'extract_docx_text')\n",
+        encoding="utf-8",
+    )
+    (ui / "b.py").write_text(
+        "import goae.service as svc\n"
+        "svc.validate_avb_updates\n"
+        "from goae.service import *\n"
+        "import goae.service\n",
+        encoding="utf-8",
+    )
+    bad = _not_allowed_service_usage(ui)
+    joined = "\n".join(bad)
+    for name in ("check_coverage", "apply_updates_docx_inplace", "extract_docx_text", "validate_avb_updates"):
+        assert f"goae.service.{name}" in joined
+    assert "import *" in joined and "ohne Alias" in joined
+    assert "read_document" not in joined and "export_document" not in joined
