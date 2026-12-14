@@ -1,0 +1,29 @@
+{
+  "_disclaimer": "Demo-/Prototyp-Auszug: 3 zentrale Bemessungs-Paragraphen (Gebührensatz-Mechanik) aus alter GoÄ (Fassung 1996/2023) und neuer GoÄ (Referentenentwurf, Stand 15.07.2026) gegenübergestellt. Text stammt aus den tatsächlichen Originalparagraphen (§§1-14 alt, §§1-13 + Kapitel A neu), keine LLM-generierten Inhalte. Vor produktivem Einsatz durch Fachbereich Medizinische Abrechnung / Compliance / Legal zu verifizieren. Nicht geltendes Recht (Referentenentwurf).",
+  "provisions": [
+    {
+      "topic": "Gebührensatz-Berechnung",
+      "old_reference": "§ 5 Abs. 1-2 GOÄ (Fassung 1996/2023)",
+      "new_reference": "§ 4 Abs. 1, § 5 GOÄ (Referentenentwurf 2026-07-15)",
+      "old_rule": "Gebührensatz = Punktzahl der Leistung x Punktwert (5,82873 Cent). Die tatsächliche Gebühr bemisst sich nach dem Einfachen bis Dreieinhalbfachen des Gebührensatzes. In der Regel ist eine Gebühr nur zwischen dem Einfachen und dem 2,3fachen des Gebührensatzes zu bemessen (Regelhöchstsatz); ein Überschreiten des 2,3fachen ist nur bei besonderen Bemessungskriterien zulässig.",
+      "new_rule": "Der Gebührensatz ist der im Gebührenverzeichnis (Anlage 1) jeder Leistung direkt zugeordnete Eurobetrag - keine Punktzahl/Punktwert-Berechnung mehr. Die Gebühr entspricht diesem 'nicht unterschreitbaren' Gebührensatz (§4 Abs.1) - der Satz ist damit ein fixer Betrag, kein Rahmen mit gesetzlichem Regelhöchstsatz.",
+      "relevance_for_avb": "AVB-Klauseln, die von 'Höchstsatz', 'Regelhöchstsatz', 'Punktwert', 'Punktzahl' oder einem '1,0- bis X-fachen Satz' der GOÄ sprechen, referenzieren einen Berechnungsmechanismus, der in der Reform ersetzt wurde."
+    },
+    {
+      "topic": "Abweichende Vereinbarung / Steigerungsfaktor",
+      "old_reference": "§ 2 GOÄ (Fassung 1996/2023)",
+      "new_reference": "§ 2 GOÄ (Referentenentwurf 2026-07-15)",
+      "old_rule": "Eine von der Verordnung abweichende (höhere) Gebühr kann vereinbart werden, aber eine abweichende Punktzahl oder ein abweichender Punktwert ist NICHT zulässig (§2 Abs.1 Satz 2-3) - die Vereinbarung wirkt nur zusätzlich zum gesetzlichen 1,0-3,5-fachen Rahmen aus §5.",
+      "new_rule": "Durch Vereinbarung kann eine höhere Gebühr durch Festlegung eines Faktors bestimmt werden, mit dem der (fixe) Gebührensatz multipliziert wird - der Faktor ist jetzt der zentrale, eigenständige Mechanismus zur Erhöhung, nicht mehr nur eine Ausnahme innerhalb eines gesetzlichen Rahmens.",
+      "relevance_for_avb": "Erstattungsklauseln, die Erstattung 'im Rahmen der Höchstsätze der GOÄ' zusagen, müssen klären, wie mit individuell vereinbarten Faktoren (statt einem gesetzlichen Rahmen) umgegangen wird."
+    },
+    {
+      "topic": "Begründungs- und Informationspflicht bei Faktor-Erhöhung",
+      "old_reference": "§ 12 Abs. 3 GOÄ (Fassung 1996/2023)",
+      "new_reference": "§ 2 Abs. 2 GOÄ (Referentenentwurf 2026-07-15)",
+      "old_rule": "Nur bei Überschreiten des 2,3fachen Gebührensatzes (bzw. 1,8-/1,15-fachen in Sonderfällen) muss dies auf der Rechnung schriftlich, verständlich und nachvollziehbar begründet werden (§12 Abs.3) - Begründungspflicht ist an einen Schwellenwert gekoppelt.",
+      "new_rule": "Jede Faktor-Vereinbarung nach §2 muss vor Erbringung der Leistung schriftlich getroffen werden und Nummer, Bezeichnung, Faktor, Grund für die Abweichung sowie den Hinweis auf ggf. unvollständige Kostenerstattung enthalten - Begründungspflicht gilt für jede Vereinbarung, nicht erst ab einem Schwellenwert.",
+      "relevance_for_avb": "Klauseln zu Prüf- oder Nachweispflichten bei 'Überschreitung des Regelhöchstsatzes' sollten auf 'jede individuelle Faktor-Vereinbarung' umgestellt werden, da es keinen Schwellenwert mehr gibt."
+    }
+  ]
+}
