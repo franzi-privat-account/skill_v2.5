@@ -31,3 +31,9 @@
 - Branch: `feature/GO-4-avb-pipeline-service-schicht` (von `main` nach Merge von PR #1)
 - GitHub-Issue: #2 · Draft-PR: #3 (beide über REST, GraphQL in Cloud-Sitzung gesperrt)
 - Jira (Probebetrieb, nichts geschrieben): würde GO-4 auf "In Progress" setzen, Franziska Hirzinger zuweisen und kommentieren: "Storyflow: Branch feature/GO-4-avb-pipeline-service-schicht, Draft-PR #3, Issue #2"
+
+## Verify 1 (14.12.2026)
+- Gate: grün (246 passed, 3 xfailed; Freigaben/Analyse, AC-IDs 6/6, Secret-Scan)
+- Code-Reviewer: 0 blocker, 0 major, 7 minor; Datenschutz-Checkliste: erfüllt bzw. vorbestehend nicht verschlechtert (SSO vorbestehend nicht erfüllt)
+- Test-Reviewer: 0 blocker, 3 major (Umgehung über Service-Re-Exporte; markiert vs. bereinigt nicht unterscheidbar; Download-Inhalte in Rauchtests ungeprüft), 9 minor
+- Ergebnis: Fix nötig

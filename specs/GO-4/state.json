@@ -1,8 +1,8 @@
 {
   "story": "GO-4",
   "mode": "standard",
-  "phase": "start",
-  "fix_attempts": 0,
+  "phase": "fix",
+  "fix_attempts": 1,
   "approvals": {
     "build": {
       "by": "Franziska Hirzinger",
@@ -39,6 +39,23 @@
     {
       "at": "2026-12-14T15:03:35+00:00",
       "phase": "start"
+    },
+    {
+      "at": "2026-12-14T15:04:33+00:00",
+      "phase": "build"
+    },
+    {
+      "at": "2026-12-14T15:18:11+00:00",
+      "phase": "verify"
+    },
+    {
+      "at": "2026-12-14T15:26:28+00:00",
+      "phase": "fix"
+    },
+    {
+      "at": "2026-12-14T15:26:28+00:00",
+      "phase": "fix",
+      "attempt": 1
     }
   ]
 }
