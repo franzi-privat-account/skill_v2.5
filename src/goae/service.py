@@ -167,6 +167,7 @@ def export_document(
     selected_updates: ausgewaehlte Vorschlaege in finaler (ggf. HITL-angepasster) Fassung.
     original_proposals: urspruengliche KI-Vorschlaege, positionsgleich.
     requirement_check: `DocumentChecks.requirements` (wird nicht neu berechnet), `None` ohne Vorgaben.
+    `result` muss `version_old` und `version_new` enthalten (sonst KeyError).
     Nur ein Fehler beim Protokoll wird gefangen; Fehler beim Bearbeiten der Word-Dateien
     laufen nach oben.
     """
@@ -176,23 +177,26 @@ def export_document(
     tracked, tracked_warnings = apply_updates_docx_inplace(raw, selected_updates, track_changes=True)
     warnings = sorted(set(clean_warnings + marked_warnings + tracked_warnings))
 
+    # Pflichtfelder vor dem try: ein fehlendes Feld ist ein Programmfehler und soll nicht als
+    # "Protokollfehler" untergehen.
+    meta = {
+        "goae_old": result["version_old"],
+        "goae_new": result["version_new"],
+        "model": result.get("model", ""),
+        "requirements_sources": result.get("requirement_sources") or [],
+    }
     protocol, protocol_error = None, None
     try:
         protocol = build_change_protocol_docx(
             result["name"],
             selected_updates,
             original_proposals,
-            meta={
-                "goae_old": result.get("version_old", ""),
-                "goae_new": result.get("version_new", ""),
-                "model": result.get("model", ""),
-                "requirements_sources": result.get("requirement_sources") or [],
-            },
+            meta=meta,
             requirement_checks=requirement_check["checks"] if requirement_check else None,
             requirement_gaps=result.get("requirement_gaps") if requirement_check else None,
         )
     except Exception as e:
-        protocol_error = str(e)
+        protocol_error = str(e) or type(e).__name__
 
     return ExportFiles(tracked=tracked, clean=clean, marked=marked, protocol=protocol,
                        protocol_error=protocol_error, warnings=warnings)

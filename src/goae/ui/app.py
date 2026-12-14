@@ -10,7 +10,6 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-import io
 import base64
 import json
 import os
@@ -23,7 +22,6 @@ _SRC_DIR = str(Path(__file__).resolve().parents[2])
 if _SRC_DIR not in sys.path:
     sys.path.insert(0, _SRC_DIR)
 
-from goae import service
 from goae.config import ASSETS_DIR, GOLDEN_TEST_PATH, ROOT, load_env
 
 load_env()  # nächstgelegene .env, bei jedem Lauf neu (Änderungen ohne Neustart)
@@ -31,6 +29,7 @@ load_env()  # nächstgelegene .env, bei jedem Lauf neu (Änderungen ohne Neustar
 
 from dataclasses import replace as dataclass_replace
 
+from goae import service
 from goae.core import llm_logger
 from goae.ui.llm_log_view import render_llm_log
 from goae.core.doc_convert import convert_doc_to_docx
@@ -1222,7 +1221,7 @@ def render_avb_tab():
                         key=f"dl_inplace_marked_{result['name']}",
                         help="Änderungen gelb markiert, Begründung je Textstelle als Word-Kommentar.",
                     )
-                    if export.protocol_error:
+                    if export.protocol is None:
                         # Wie bisher: drei Downloads bleiben, danach nur die Fehlermeldung.
                         st.error(f"Stiltreuer Export fehlgeschlagen: {export.protocol_error}")
                     else:

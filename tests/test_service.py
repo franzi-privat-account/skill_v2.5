@@ -173,10 +173,34 @@ def test_ac_svc_02_validation_logged_as_before_and_api_key_not_logged(isolated_l
     assert FAKE_KEY not in isolated_llm_log.LOG_FILE.read_text(encoding="utf-8")
 
 
+class _Sentinel(Exception):
+    """Eigene Ausnahme: beweist, dass genau die Ersatzfunktion aufgerufen wurde."""
+
+
+def _raise_sentinel(*args, **kwargs):
+    raise _Sentinel("default-analysis")
+
+
 def test_ac_svc_02_default_analysis_function_is_resolved_at_call_time(monkeypatch):
-    """Ohne analyze_fn greift die Sperre auf goae.service.analyze_avb_agentic (kein Modellzugang)."""
-    with pytest.raises(AssertionError, match="Echter Modell"):
+    """Ohne analyze_fn wird `goae.service.analyze_avb_agentic` zur Aufrufzeit aufgeloest."""
+    monkeypatch.setattr(service, "analyze_avb_agentic", _raise_sentinel)
+    with pytest.raises(_Sentinel):
         service.analyze_document(_doc(), V_OLD, V_NEW)
+
+
+def test_ac_svc_02_profiler_callback_is_passed_through():
+    cb = lambda codes, concepts: None  # noqa: E731
+    calls = []
+    service.analyze_document(_doc(), V_OLD, V_NEW, on_profiler_done=cb, analyze_fn=_fake([], calls))
+    assert calls[0]["on_profiler_done"] is cb
+
+
+def test_ac_svc_02_run_context_lists_requirement_sources(isolated_llm_log):
+    reqs = [Requirement(id="VG-01", title="Vorgabe", text="Synthetisch", source="Quelle.docx")]
+    service.analyze_document(_doc(), V_OLD, V_NEW, requirements=reqs,
+                             requirement_sources=["Quelle.docx"], analyze_fn=_fake([]))
+    runs = [r for r in _log_records(isolated_llm_log) if r.get("run_name") == "GoÄ-Analyse"]
+    assert runs and runs[0]["run_context"]["requirements"] == "Quelle.docx"
 
 
 # --- AC-SVC-03: Pruefungen ---------------------------------------------------------------
@@ -241,6 +265,19 @@ def test_ac_svc_03_requirement_check_counts_only_valid_proposals_in_clause_order
     assert by_id["VG-03"].status == "nicht_bewertet"
     # Abdeckung zaehlt wie bisher die rohen Updates (auch verworfene)
     assert checks.coverage.addressed_codes == {"1"}
+
+
+def test_ac_svc_03_rejected_proposal_still_counts_as_addressed_code(versions):
+    updates = [
+        _update("§ 4.1", "4.1", "Leistungen nach Ziffer 1 und Ziffer 2 werden erstattet.", "Neu A"),
+        _update("§ 9", "9", "Ausgedachtes Zitat", "Neu B", related_goae_codes=["2"]),
+    ]
+    result = _check_result(updates)
+    _, rejected = service.split_proposals(result)
+    assert [p.clause_reference for p in rejected] == ["§ 9"]
+    checks = service.check_document(result, V_OLD, V_NEW)
+    assert checks.coverage.addressed_codes == {"1", "2"}
+    assert checks.coverage.missed_codes == set()
 
 
 def test_ac_svc_03_no_requirement_check_without_requirements(versions):
@@ -371,6 +408,59 @@ def test_ac_svc_04_protocol_lists_active_requirements_and_gaps(versions):
     assert "VG-01" in text and "VG-02" in text
     assert "Angewendet in" in text
     assert "Lückenthema Delta" in text
+
+
+def test_ac_svc_04_protocol_contains_versions_model_and_source(versions):
+    result = _export_result(requirements=_reqs()[:1])
+    valid = _valid(result)
+    checks = service.check_document(result, V_OLD, V_NEW)
+    files = service.export_document(result, valid, [u.proposed_text for u in valid], checks.requirements)
+    text = _all_text(files.protocol)
+    for part in (V_OLD, V_NEW, "test-modell", "Quelle.docx"):
+        assert part in text, part
+
+
+def test_ac_svc_04_gaps_without_requirement_check_are_not_in_protocol():
+    result = _export_result(gaps=[{"gap_topic": "Lückenthema Delta"}])
+    valid = _valid(result)
+    files = service.export_document(result, valid, [u.proposed_text for u in valid], None)
+    assert "Lückenthema Delta" not in _all_text(files.protocol)
+    assert "Abdeckung der Kundenvorgaben" not in _all_text(files.protocol)
+
+
+def test_ac_svc_04_warnings_report_quote_missing_in_docx():
+    from dataclasses import replace
+    result = _export_result()
+    valid = _valid(result)
+    unplaceable = replace(valid[0], original_excerpt="Dieser Satz steht nicht im Word-Dokument.")
+    files = service.export_document(result, [unplaceable], [unplaceable.proposed_text], None)
+    assert files.warnings
+    assert any("§ 2.1" in w for w in files.warnings)
+    assert files.warnings == sorted(set(files.warnings))
+    clean_ok = service.export_document(result, valid, [u.proposed_text for u in valid], None)
+    assert clean_ok.warnings == []
+
+
+def test_ac_svc_04_protocol_failure_without_message_reports_exception_name(monkeypatch):
+    result = _export_result()
+    valid = _valid(result)
+
+    def _silent(*args, **kwargs):
+        raise ValueError()
+
+    monkeypatch.setattr(service, "build_change_protocol_docx", _silent)
+    files = service.export_document(result, valid, [u.proposed_text for u in valid], None)
+    assert files.protocol is None
+    assert files.protocol_error == "ValueError"
+
+
+@pytest.mark.parametrize("missing", ["version_old", "version_new"])
+def test_ac_svc_04_missing_version_in_result_is_a_programming_error(missing):
+    result = _export_result()
+    valid = _valid(result)
+    del result[missing]
+    with pytest.raises(KeyError):
+        service.export_document(result, valid, [u.proposed_text for u in valid], None)
 
 
 def test_ac_svc_04_protocol_failure_keeps_three_word_files(monkeypatch):
@@ -523,6 +613,24 @@ def test_ac_svc_01_counter_probe_ui_module_needs_streamlit(tmp_path):
     assert "PROBE_MODULE_NOT_FOUND streamlit" in proc.stdout
 
 
+def test_ac_svc_01_service_module_does_not_import_streamlit_statically():
+    import ast
+    from pathlib import Path
+
+    src = Path(service.__file__).read_text(encoding="utf-8")
+    imported = set()
+    for node in ast.walk(ast.parse(src)):
+        if isinstance(node, ast.Import):
+            imported.update(a.name for a in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            imported.add(node.module or "")
+        elif isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", "")) in (
+                "import_module", "__import__") and node.args and isinstance(node.args[0], ast.Constant):
+            imported.add(str(node.args[0].value))
+    assert not [m for m in imported if m == "streamlit" or m.startswith("streamlit.")], imported
+    assert not [m for m in imported if m.startswith("goae.ui")], imported
+
+
 # --- AC-SVC-06: Golden-Test-Set -----------------------------------------------------------
 
 def _golden_fake(updates, usage=None, seen=None):
@@ -583,6 +691,50 @@ def test_ac_svc_06_golden_case_fails_with_reasons(tmp_path, versions, case_extra
     assert out["summary"]["passed"] == 0 and out["summary"]["evaluated"] == 1
 
 
+def test_ac_svc_06_golden_topic_hit_passes(tmp_path, versions):
+    _write_docx(tmp_path, "Fall_A.docx")
+    golden = {"cases": [_golden_case(expected_flagged_topics_any_of=["Thema X", "Thema Y"])]}
+    updates = [_update("§ 4.1", "4.1", "x", "y", related_general_provisions=["Thema Y"])]
+    out = service.run_golden_test_set(golden, V_OLD, V_NEW, analyze_fn=_golden_fake(updates), root=tmp_path)
+    assert out["results"][0]["passed"] is True and out["results"][0]["reasons"] == []
+
+
+def test_ac_svc_06_golden_count_equal_to_max_passes(tmp_path, versions):
+    _write_docx(tmp_path, "Fall_A.docx")
+    golden = {"cases": [_golden_case(expected_min_updates=1, expected_max_updates=1)]}
+    updates = [_update("§ 4.1", "4.1", "x", "y")]
+    out = service.run_golden_test_set(golden, V_OLD, V_NEW, analyze_fn=_golden_fake(updates), root=tmp_path)
+    assert out["results"][0]["passed"] is True
+
+
+def test_ac_svc_06_golden_summary_sums_over_passed_and_failed_cases(tmp_path, versions):
+    _write_docx(tmp_path, "Fall_A.docx")
+    _write_docx(tmp_path, "Fall_B.docx")
+    golden = {"cases": [_golden_case("Fall_A.docx"), _golden_case("Fall_B.docx", expected_min_updates=5)]}
+    usages = iter([{"estimated_cost_usd": 0.25, "elapsed_seconds": 2.0},
+                   {"estimated_cost_usd": 0.5, "elapsed_seconds": 3.5}])
+
+    def fake(avb_text, version_old, version_new, api_key=None):
+        return {"updates": [], "usage": next(usages)}
+
+    out = service.run_golden_test_set(golden, V_OLD, V_NEW, analyze_fn=fake, root=tmp_path)
+    assert [r["passed"] for r in out["results"]] == [True, False]
+    assert out["summary"] == {"passed": 1, "evaluated": 2, "not_loadable": 0,
+                              "total_cost_usd": pytest.approx(0.75), "total_seconds": pytest.approx(5.5)}
+
+
+def test_ac_svc_06_golden_case_with_two_reasons_lists_both_in_order(tmp_path, versions):
+    _write_docx(tmp_path, "Fall_A.docx")
+    golden = {"cases": [_golden_case(expected_min_updates=2, expected_flagged_topics_any_of=["Thema X"])]}
+    updates = [_update("§ 4.1", "4.1", "x", "y", related_goae_codes=["9999"])]
+    out = service.run_golden_test_set(golden, V_OLD, V_NEW, analyze_fn=_golden_fake(updates), root=tmp_path)
+    (r,) = out["results"]
+    assert r["passed"] is False
+    assert r["reasons"] == ["erwartet mind. 2 Vorschläge, bekam 1",
+                            "keines der erwarteten Themen wurde referenziert",
+                            "1 Faktenwidersprüche"]
+
+
 def test_ac_svc_06_golden_expected_codes_mentioned_is_not_a_criterion(tmp_path, versions):
     _write_docx(tmp_path, "Fall_A.docx")
     golden = {"cases": [_golden_case(expected_codes_mentioned=["77"])]}
@@ -629,9 +781,10 @@ def test_ac_svc_06_analysis_error_aborts_run(tmp_path, versions):
                                     root=tmp_path)
 
 
-def test_ac_svc_06_default_analysis_function_is_resolved_at_call_time(tmp_path, versions):
+def test_ac_svc_06_default_analysis_function_is_resolved_at_call_time(monkeypatch, tmp_path, versions):
     _write_docx(tmp_path, "Fall_A.docx")
-    with pytest.raises(AssertionError, match="Echter Modell"):
+    monkeypatch.setattr(service, "analyze_avb_agentic", _raise_sentinel)
+    with pytest.raises(_Sentinel):
         service.run_golden_test_set({"cases": [_golden_case()]}, V_OLD, V_NEW, root=tmp_path)
 
 

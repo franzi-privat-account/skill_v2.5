@@ -314,6 +314,66 @@ def test_ac_svc_05_smoke_golden_expander_reports_unloadable_case(monkeypatch, tm
     assert _metric(at, "Bestanden") == "0 / 0"
 
 
+def test_ac_svc_05_smoke_protocol_failure_without_message_keeps_three_downloads(monkeypatch, smoke_env):
+    from goae import service
+
+    def silent_protocol(*args, **kwargs):
+        raise ValueError()
+
+    monkeypatch.setattr(service, "build_change_protocol_docx", silent_protocol)
+    at = _results_app()
+
+    assert not at.exception
+    assert _download_keys(at) == {
+        f"dl_tracked_{RESULT_NAME}", f"dl_inplace_clean_{RESULT_NAME}", f"dl_inplace_marked_{RESULT_NAME}",
+    }
+    assert [e for e in at.error if "Stiltreuer Export fehlgeschlagen" in e.value and "ValueError" in e.value]
+
+
+def test_ac_svc_05_smoke_golden_expander_reports_passed_case(monkeypatch, tmp_path, smoke_env):
+    import goae.config
+
+    (tmp_path / "Fall_A.docx").write_bytes(_docx_bytes())
+    golden = tmp_path / "golden_synthetisch.json"
+    golden.write_text(json.dumps({
+        "_disclaimer": "Synthetischer Hinweis",
+        "cases": [{"document": "Fall_A.docx", "file_path": "Fall_A.docx", "note": "synthetisch",
+                   "expected_min_updates": 1}],
+    }), encoding="utf-8")
+    monkeypatch.setattr(goae.config, "GOLDEN_TEST_PATH", golden)
+    monkeypatch.setattr(goae.config, "ROOT", tmp_path)
+
+    def fake(avb_text, version_old, version_new, api_key=None, **kwargs):
+        assert api_key == FAKE_KEY
+        return {"updates": [_update("§ 4.1", "4.1", "Leistungen werden nach Ziffer 1 erstattet.", "Neu")],
+                "usage": {"estimated_cost_usd": 0.25, "elapsed_seconds": 1.5}}
+
+    _install_fake(monkeypatch, fake)
+    at = _results_app(applied=False)
+    assert not at.exception
+
+    at.button(key="gt_run").click()
+    at.run()
+
+    assert not at.exception
+    assert _metric(at, "Bestanden") == "1 / 1"
+    assert _metric(at, "Gesamtkosten") == "$0.2500"
+    assert not [e for e in at.error if "nicht laden" in e.value]
+
+
+def test_ac_svc_05_smoke_unreadable_upload_shows_error_and_no_analysis(smoke_env):
+    at = AppTest.from_file(str(APP_PATH), default_timeout=30)
+    at.query_params["view"] = "avb"
+    at.run()
+    assert not at.exception
+    at.file_uploader[0].set_value(("Kaputt.docx", b"das ist kein docx", DOCX_MIME))
+    at.run()
+
+    assert not at.exception
+    assert [e for e in at.error if "Kaputt.docx" in e.value and "konnte nicht gelesen werden" in e.value]
+    assert not [b for b in at.button if "GoÄ-Reform-Analyse starten" in b.label]
+
+
 # ---------------------------------------------------------------------------
 # Architektur: Oberflaeche importiert aus goae.avb nur Allowlist (AST)
 # ---------------------------------------------------------------------------
