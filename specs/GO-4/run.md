@@ -11,6 +11,7 @@
 ## Tasks
 | Task | Testname | Rot gesehen | Grün gesehen | Commit |
 |---|---|---|---|---|
+| 1 Katalog-Abschnitt SVC | kein Test (Doku-Task) | n/a (kein Test im Plan) | n/a; Gesamtsuite 202 passed, 3 xfailed | (Hash siehe git log, Commit "GO-4: Task 1 Katalog-Abschnitt SVC [AC-SVC-01..06]") |
 
 ## Build-Freigabe
 - 14.12.2026, Franziska Hirzinger (Intent Owner) im Chat: "Build released"
