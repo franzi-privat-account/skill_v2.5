@@ -197,3 +197,53 @@ def get_document(document_id: str) -> dict:
     if _sha256(raw_bytes) != sha:
         raise DocumentCorrupt(f"Dokumentdatei beschädigt (ID {document_id}, Prüfsumme {sha})")
     return {"id": document_id, "name": name, "sha256": sha, "size": size, "raw_bytes": raw_bytes}
+
+
+def put_analysis(document_id: str, payload: dict, *, version_old: str, version_new: str, model: str) -> str:
+    """Speichert ein Analyseergebnis (JSON-Payload) zu einem vorhandenen Dokument und liefert die Analyse-ID.
+
+    Versionen und Modell stehen nur in ihren Spalten. Dass das Dokument existiert, prüft die Funktion
+    selbst, weil der Fremdschlüssel nicht von jeder Datenbank erzwungen wird."""
+    _check_id(document_id)
+    engine = _engine()
+    analysis_id = _new_id()
+    failed = False
+    missing = False
+    try:
+        with Session(engine) as session, session.begin():
+            if session.get(Document, document_id) is None:
+                missing = True
+            else:
+                session.add(AnalysisResult(id=analysis_id, document_id=document_id, version_old=version_old,
+                                           version_new=version_new, model=model, created_at=_now(),
+                                           payload=payload))
+    except SQLAlchemyError:
+        failed = True
+    if failed:
+        raise StoreWriteError(f"Analyse konnte nicht gespeichert werden (Dokument-ID {document_id})") from None
+    if missing:
+        raise DocumentNotFound(f"Dokument nicht gefunden (ID {document_id})")
+    return analysis_id
+
+
+def get_analysis(analysis_id: str) -> dict:
+    """Lädt ein Analyseergebnis über seine ID: `payload`, `document_id`, `version_old`, `version_new`,
+    `model`, `created_at` (naive UTC-Zeit)."""
+    _check_id(analysis_id, AnalysisNotFound)
+    engine = _engine()
+    failed = False
+    result = None
+    try:
+        with Session(engine) as session:
+            row = session.get(AnalysisResult, analysis_id)
+            if row is not None:
+                result = {"payload": row.payload, "document_id": row.document_id,
+                          "version_old": row.version_old, "version_new": row.version_new,
+                          "model": row.model, "created_at": row.created_at}
+    except SQLAlchemyError:
+        failed = True
+    if failed:
+        raise StoreError(f"Analyse konnte nicht geladen werden (ID {analysis_id})") from None
+    if result is None:
+        raise AnalysisNotFound(f"Analyse nicht gefunden (ID {analysis_id})")
+    return result

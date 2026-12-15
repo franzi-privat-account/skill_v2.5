@@ -397,3 +397,81 @@ def test_ac_sec_05_errors_name_only_id_or_checksum():
         assert exc.__cause__ is None and exc.__context__ is None
     assert isinstance(errors[0], store.DocumentCorrupt) and doc_id in str(errors[0])
     assert isinstance(errors[1], store.DocumentNotFound) and isinstance(errors[2], store.DocumentNotFound)
+
+
+# ---------------------------------------------------------------- Task 4: Analyseergebnisse
+
+from datetime import datetime, timedelta, timezone  # noqa: E402
+
+
+def _analysis_payload():
+    return {"updates": [{"zitat": CONTENT_MARKER, "valid": True}], "usage": {"tokens": 12},
+            "ratio": 0.5, "leer": None, "liste": [1, "zwei", {"drei": 3}]}
+
+
+def test_ac_pers_02_store_analysis_roundtrip_after_new_connection():
+    from goae.core import store
+
+    doc_id = store.put_document("a.docx", _payload())
+    payload = _analysis_payload()
+    before = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=1)
+    analysis_id = store.put_analysis(doc_id, payload, version_old="2023", version_new="2026",
+                                     model="fake-model")
+    after = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(seconds=1)
+    store.reset()
+    loaded = store.get_analysis(analysis_id)
+    assert loaded["payload"] == payload
+    assert loaded["document_id"] == doc_id
+    assert (loaded["version_old"], loaded["version_new"], loaded["model"]) == ("2023", "2026", "fake-model")
+    assert loaded["created_at"].tzinfo is None and before <= loaded["created_at"] <= after
+
+
+def test_ac_pers_02_get_analysis_unknown_or_invalid_id_names_no_value():
+    from goae.core import store
+
+    with pytest.raises(store.AnalysisNotFound) as unknown:
+        store.get_analysis("c" * 32)
+    with pytest.raises(store.AnalysisNotFound) as invalid:
+        store.get_analysis(NAME_MARKER + "../x")
+    assert "c" * 32 in str(unknown.value)
+    assert NAME_MARKER not in str(invalid.value) + repr(invalid.value)
+
+
+def test_ac_pers_02_save_analysis_for_unknown_document_fails_with_id_only():
+    from goae.core import store
+
+    missing = "d" * 32
+    with pytest.raises(store.DocumentNotFound) as unknown:
+        store.put_analysis(missing, _analysis_payload(), version_old="a", version_new="b", model="m")
+    with pytest.raises(store.DocumentNotFound) as invalid:
+        store.put_analysis(NAME_MARKER + "../x", _analysis_payload(), version_old="a", version_new="b",
+                           model="m")
+    assert missing in str(unknown.value)
+    for exc in (unknown.value, invalid.value):
+        text = str(exc) + repr(exc) + repr(vars(exc))
+        assert CONTENT_MARKER not in text and NAME_MARKER not in text
+        assert exc.__cause__ is None and exc.__context__ is None
+    with store.Session(store._engine()) as s:
+        assert s.query(store.AnalysisResult).count() == 0
+
+
+def test_ac_sec_05_db_errors_hide_parameters(monkeypatch, caplog):
+    from goae.core import store
+
+    caplog.set_level(logging.DEBUG)
+    fixed = "e" * 32
+    monkeypatch.setattr(store, "_new_id", lambda: fixed)
+    store.put_document("erstes.docx", _payload())
+    with pytest.raises(store.StoreWriteError) as doc_info:
+        store.put_document(NAME_MARKER + ".docx", _payload())
+    doc_id = fixed
+    store.put_analysis(doc_id, {"k": "v"}, version_old="a", version_new="b", model="m")
+    with pytest.raises(store.StoreWriteError) as analysis_info:
+        store.put_analysis(doc_id, {"k": CONTENT_MARKER}, version_old="a", version_new="b", model="m")
+    for exc in (doc_info.value, analysis_info.value):
+        assert isinstance(exc, store.StoreError)
+        assert exc.__cause__ is None and exc.__context__ is None
+        assert not hasattr(exc, "params")
+        text = str(exc) + repr(exc) + repr(vars(exc))
+        assert NAME_MARKER not in text and CONTENT_MARKER not in text
+    assert NAME_MARKER not in caplog.text and CONTENT_MARKER not in caplog.text
