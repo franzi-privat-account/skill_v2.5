@@ -21,8 +21,11 @@ from goae.avb.avb_updater import (
     validate_avb_updates,
 )
 from goae.config import ROOT
-from goae.core import llm_logger
+from goae.core import llm_logger, store
 
+# Speicherfunktionen (`store_document`, `load_document`, `save_analysis`, `load_analysis`, GO-28) sind
+# oeffentlich fuer Nicht-UI-Aufrufer und bewusst nicht in `__all__`, das die Schnittstelle der
+# Oberflaeche festlegt.
 # Oeffentliche Schnittstelle fuer die Oberflaeche. Die uebrigen Namen (importierte Funktionen aus
 # goae.avb) sind Implementierungsdetail; tests/test_architecture.py verbietet der UI ihre Nutzung.
 __all__ = [
@@ -35,6 +38,25 @@ __all__ = [
 def read_document(name: str, raw_bytes: bytes) -> dict:
     """Liest den Text eines .docx. Keine Pruefung von Typ oder Groesse (wie bisher in der Oberflaeche)."""
     return {"name": name, "text": extract_docx_text(io.BytesIO(raw_bytes)), "raw_bytes": raw_bytes}
+
+
+def store_document(name: str, raw_bytes: bytes) -> str:
+    """Speichert ein Dokument dauerhaft und gibt seine ID zurueck (GO-28).
+
+    Die Datei liegt nach SHA-256 benannt im Dokumentenspeicher, der Originalname nur in der Datenbank.
+    Keine Pruefung von Typ oder Groesse (Folge-Story Upload-Limits)."""
+    return store.put_document(name, raw_bytes)
+
+
+def load_document(document_id: str) -> dict:
+    """Laedt ein gespeichertes Dokument nur ueber seine ID (nur .docx).
+
+    Rueckgabe wie `read_document` (`name`, `text`, `raw_bytes`) plus `document_id`. Der Text wird mit
+    `extract_docx_text` gelesen; andere Dateitypen schlagen wie bei `read_document` fehl."""
+    stored = store.get_document(document_id)
+    doc = read_document(stored["name"], stored["raw_bytes"])
+    doc["document_id"] = stored["id"]
+    return doc
 
 
 def analyze_document(

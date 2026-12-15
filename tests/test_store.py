@@ -475,3 +475,42 @@ def test_ac_sec_05_db_errors_hide_parameters(monkeypatch, caplog):
         text = str(exc) + repr(exc) + repr(vars(exc))
         assert NAME_MARKER not in text and CONTENT_MARKER not in text
     assert NAME_MARKER not in caplog.text and CONTENT_MARKER not in caplog.text
+
+
+# ---------------------------------------------------------------- Task 5a: Dokument über den Service
+
+def _service_docx_bytes(text="Synthetischer Absatz fuer den Test."):
+    import io
+
+    import docx
+
+    d = docx.Document()
+    d.add_paragraph(text)
+    buf = io.BytesIO()
+    d.save(buf)
+    return buf.getvalue()
+
+
+def test_ac_pers_01_service_store_and_load_document_roundtrip():
+    from goae import service
+
+    raw = _service_docx_bytes()
+    doc_id = service.store_document("vertrag.docx", raw)
+    loaded = service.load_document(doc_id)
+    assert loaded["document_id"] == doc_id
+    assert loaded["name"] == "vertrag.docx"
+    assert loaded["raw_bytes"] == raw
+    assert "Synthetischer Absatz fuer den Test." in loaded["text"]
+    assert set(service.read_document("vertrag.docx", raw)) <= set(loaded)
+    assert "nur .docx" in service.load_document.__doc__
+
+
+def test_ac_sec_05_service_load_document_only_by_id():
+    from goae import service
+    from goae.core import store
+
+    service.store_document("vertrag.docx", _service_docx_bytes())
+    for value in ["vertrag.docx", "../vertrag.docx", "a" * 32]:
+        with pytest.raises(store.DocumentNotFound) as info:
+            service.load_document(value)
+        assert "vertrag" not in str(info.value)
