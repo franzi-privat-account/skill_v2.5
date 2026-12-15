@@ -151,8 +151,6 @@ def test_get_provision_by_topic(fresh_provisions_cache, provisions_file):
     assert up.get_provision_by_topic("Gibt es nicht", provisions_file) is None
 
 
-@pytest.mark.xfail(strict=True, reason="BUG: get_provision_by_topic cached die erste Datei prozessweit und "
-                                       "ignoriert spaetere path-Argumente")
 def test_get_provision_by_topic_respects_path_argument(fresh_provisions_cache, provisions_file, tmp_path):
     other = tmp_path / "other.json"
     other.write_text(json.dumps({"provisions": [{"topic": "Thema B", "old_reference": "x", "new_reference": "y"}]}),

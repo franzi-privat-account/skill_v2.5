@@ -352,19 +352,20 @@ def build_general_provisions_summary(path: Path = GENERAL_PROVISIONS_PATH) -> st
     return "\n".join(lines).rstrip()
 
 
-_GENERAL_PROVISIONS_CACHE: Optional[dict] = None
+_GENERAL_PROVISIONS_CACHE: dict[Path, dict] = {}
 
 
 def get_provision_by_topic(topic: str, path: Path = GENERAL_PROVISIONS_PATH) -> Optional[dict]:
     """Sucht einen einzelnen Eintrag aus goae_general_provisions_delta.json anhand
-    des exakten 'topic'-Strings - fuer die Quellennachweis-Anzeige im UI. Datei wird
-    einmalig geladen und im Prozess zwischengespeichert (kleine, seltenveraenderte
+    des exakten 'topic'-Strings - fuer die Quellennachweis-Anzeige im UI. Jede Datei
+    wird einmalig geladen und im Prozess pro aufgeloestem Pfad zwischengespeichert
+    (relativ und absolut geschrieben = dieselbe Datei; kleine, seltenveraenderte
     Referenzdatei)."""
-    global _GENERAL_PROVISIONS_CACHE
-    if _GENERAL_PROVISIONS_CACHE is None:
+    key = Path(path).resolve()
+    if key not in _GENERAL_PROVISIONS_CACHE:
         with open(path, "r", encoding="utf-8") as fh:
-            _GENERAL_PROVISIONS_CACHE = json.load(fh)
-    for p in _GENERAL_PROVISIONS_CACHE.get("provisions", []):
+            _GENERAL_PROVISIONS_CACHE[key] = json.load(fh)
+    for p in _GENERAL_PROVISIONS_CACHE[key].get("provisions", []):
         if p["topic"] == topic:
             return p
     return None
