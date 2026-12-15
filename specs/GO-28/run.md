@@ -75,3 +75,17 @@ Abweichungen: (1) Ein Zusatztest (`get_analysis` mit unbekannter/ungültiger ID)
 | 5a | test_ac_sec_05_service_load_document_only_by_id | ja (AttributeError) | ja | 6072491 |
 
 Task 5a: Suite 345 passed, 1 xfailed (343 + 2 neue). `__all__` und test_architecture.py unverändert (A1), nur Kommentar. Keine Planabweichung.
+
+| Task | Testname | rot gesehen | grün gesehen | Commit |
+|---|---|---|---|---|
+| 5b | test_ac_pers_02_proposals_keep_valid_and_rejected_status | ja (AttributeError, `save_analysis` fehlt) | ja | e47cea4 |
+| 5b | test_ac_pers_02_loaded_proposals_match_revalidation | ja (AttributeError) | ja | e47cea4 |
+| 5b | test_ac_pers_02_load_analysis_returns_snapshot_without_revalidation | ja (AttributeError) | ja | e47cea4 |
+| 5b | test_ac_pers_02_versions_and_model_from_columns_only | ja (AttributeError) | ja | e47cea4 |
+| 5b | test_ac_pers_02_payload_has_no_text_and_no_raw_bytes | ja (AttributeError) | ja | e47cea4 |
+| 5b | test_ac_pers_02_serialization_error_names_only_key (2 Fälle: Objekt mit Marker, NaN) | ja (AttributeError) | ja | e47cea4 |
+| 5b | test_ac_pers_02_save_analysis_without_proposals_names_only_key (Zusatz, Analyse A8) | ja (AttributeError) | ja | e47cea4 |
+| 5b | test_ac_pers_02_service_analyze_store_save_reload_equals_original (Integration, Fake-Analyse) | ja (AttributeError) | ja | e47cea4 |
+
+Task 5b: Suite 354 passed, 1 xfailed (345 + 9 Testfälle aus 8 Testfunktionen). `__all__`, UI und `split_proposals` unverändert.
+Abweichungen: (1) Ein Zusatztest für fehlendes `proposals` (Analyse A8, nicht im Testplan); `save_analysis` prüft zudem, dass `version_old`, `version_new` und `model` vorhanden sind (ValueError nur mit Schlüssel). (2) `load_analysis` wirft bei nicht rekonstruierbaren Dataclass-Payloads (R8) einen `ValueError` nur mit Schlüssel; im Plan nicht ausdrücklich vorgesehen. (3) Rot war überall ein AttributeError wegen fehlender Funktionen.
