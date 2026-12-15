@@ -1,0 +1,117 @@
+{
+  "story": "GO-28",
+  "findings": [
+    {
+      "id": "A1",
+      "severity": "hoch",
+      "where": "src/goae/service.py:145",
+      "text": "split_proposals (und damit check_document, service.py:175, sowie UI app.py:861/892) ignoriert result['proposals'] und validiert neu aus text+updates. Der Plan verspricht gleichzeitig 'gespeicherte valid-Flags ohne Neuvalidierung' (test_ac_pers_02_stored_valid_flags_returned_without_revalidation erzeugt bewusst abweichende Flags) und 'split_proposals liefert dieselbe Aufteilung'. Bei abweichenden Flags liefern load_analysis()['proposals'] und split_proposals(load_analysis()) zwei verschiedene Prüfstände; alle Downstream-Funktionen nutzen den neu validierten.",
+      "proposal": "Im Plan festlegen, welcher Prüfstatus maßgeblich ist: entweder proposals als reiner Snapshot dokumentieren (Docstring load_analysis + PR) und im Flags-Test ausdrücklich prüfen, dass split_proposals neu validiert, oder load_analysis prüft Konsistenz (Neuvalidierung == gespeichert) und meldet Abweichung. split_proposals selbst nicht ändern (Nicht-Ziel Validierungslogik).",
+      "status": "resolved",
+      "created_at": "2026-12-15T16:08:41+00:00",
+      "resolved_by": "Claude (Plan angepasst)",
+      "resolved_reason": "Plan legt fest: load_analysis liefert proposals als Snapshot ohne Neuvalidierung; split_proposals/check_document validieren bewusst neu (unverändert). Konsistenztest test_ac_pers_02_loaded_proposals_match_revalidation plus Snapshot-Test; Risiko R9.",
+      "resolved_at": "2026-12-15T16:12:16+00:00"
+    },
+    {
+      "id": "A2",
+      "severity": "niedrig",
+      "where": "requirements.txt:11",
+      "text": "Datei endet ohne Zeilenumbruch nach 'pytest'. Ein naives Anhängen ergibt 'pytestSQLAlchemy==2.1.10' (kaputte Abhängigkeit, pip-Fehler). Zudem nutzt das Repo sonst '>='-Bereiche; das '==' ist laut Spec gewollt.",
+      "proposal": "Beim Ergänzen Zeilenumbruch sicherstellen, SQLAlchemy-Zeile mit Kommentar (GO-28, D4) vor 'pytest' einfügen; Test test_ac_ops_02 o. ä. kann requirements.txt auf die Zeile 'SQLAlchemy==2.1.10' prüfen.",
+      "status": "open",
+      "created_at": "2026-12-15T16:08:41+00:00"
+    },
+    {
+      "id": "A3",
+      "severity": "niedrig",
+      "where": "src/goae/service.py:56",
+      "text": "SQLAlchemy ist im Projekt-venv (.venv-local) nicht installiert. Sobald service.py goae.core.store auf Modulebene importiert, schlagen ohne Installation praktisch alle Suiten fehl (test_service, test_architecture inkl. AppTest der UI, test_config_and_layout::test_goae_imports_resolve). Ebenso startet die Oberfläche in jeder Umgebung ohne aktualisierte Abhängigkeiten nicht mehr, obwohl sie GO-28 gar nicht nutzt.",
+      "proposal": "A2 so umsetzen: pip install -r requirements.txt vor Task 2, im PR deutlich als neue Laufzeitabhängigkeit der UI benennen. Optional goae.core.store in die Liste von test_core_modules_import_without_streamlit (tests/test_config_and_layout.py:126) aufnehmen (Erweiterung, keine Abschwächung).",
+      "status": "open",
+      "created_at": "2026-12-15T16:08:41+00:00"
+    },
+    {
+      "id": "A4",
+      "severity": "niedrig",
+      "where": "specs/GO-28/plan.md:132",
+      "text": "In SQLAlchemy 2.1.10 ist engine.echo ohne Angabe None, nicht False (geprüft im temporären venv). Ein Test 'echo is False' schlägt fehl.",
+      "proposal": "Im Test 'assert not engine.echo' bzw. 'engine.echo in (None, False)' prüfen, oder create_engine(..., echo=False) explizit setzen.",
+      "status": "open",
+      "created_at": "2026-12-15T16:08:41+00:00"
+    },
+    {
+      "id": "A5",
+      "severity": "niedrig",
+      "where": "specs/GO-28/plan.md:256",
+      "text": "hide_parameters=True säubert str/repr/Traceback (geprüft), aber IntegrityError.params enthält die gebundenen Werte weiterhin (im Test: Originalname-Marker in exc.params). Jeder Handler, der exc.params oder vars(exc) protokolliert (z. B. künftige Telemetrie), gibt Inhalte preis. Der geplante Test prüft nur str(exc) und caplog.",
+      "proposal": "In store.py SQLAlchemyError an der Modulgrenze fangen und als eigene StoreError (nur ID/Status) mit 'from None' neu werfen; test_ac_sec_05_db_errors_hide_parameters zusätzlich auf Typ StoreError, __cause__ is None und __suppress_context__ prüfen.",
+      "status": "open",
+      "created_at": "2026-12-15T16:08:41+00:00"
+    },
+    {
+      "id": "A6",
+      "severity": "niedrig",
+      "where": "specs/GO-28/plan.md:29",
+      "text": "created_at als DateTime (UTC) geplant. SQLite liefert nach dem Neuladen naive datetimes (tzinfo=None, geprüft); ein aware-Wert beim Schreiben ist nach Reload nicht mehr gleich. test_ac_pers_02_store_analysis_roundtrip_after_new_connection ('Spalten identisch') wird damit fragil bzw. backend-abhängig (PostgreSQL verhält sich anders).",
+      "proposal": "Einheitlich naive UTC speichern (datetime.now(UTC).replace(tzinfo=None)) oder beim Laden tz=UTC setzen; im Roundtrip-Test created_at gezielt vergleichen.",
+      "status": "open",
+      "created_at": "2026-12-15T16:08:41+00:00"
+    },
+    {
+      "id": "A7",
+      "severity": "niedrig",
+      "where": "specs/GO-28/plan.md:76",
+      "text": "Die Prüfung per json.dumps erkennt nicht alle verlustbehafteten Werte: Nicht-String-Schlüssel werden still zu Strings, Tupel zu Listen, NaN/Infinity werden akzeptiert (SQLite speichert sie, PostgreSQL-JSON lehnt sie ab). Ebenso wirft dataclasses.asdict TypeError, falls requirements/proposals keine Dataclass-Instanzen enthalten. 'Verlustfrei' gilt damit nur für die heutigen Formen.",
+      "proposal": "json.dumps(..., allow_nan=False) verwenden und Schlüsseltypen rekursiv prüfen oder die Einschränkung (nur str-Schlüssel, Listen statt Tupel, keine NaN) im Docstring und PR festhalten; asdict-Fehler ebenfalls nur mit Schlüsselnamen melden.",
+      "status": "open",
+      "created_at": "2026-12-15T16:08:41+00:00"
+    },
+    {
+      "id": "A8",
+      "severity": "niedrig",
+      "where": "src/goae/ui/app.py:794",
+      "text": "Die Oberfläche entfernt 'proposals' aus dem Ergebnis, bevor sie es speichert. Ein späterer UI-Aufruf von save_analysis(result) mit diesem Dict führt zu KeyError bzw. speichert keine Prüfstände. Außerdem muss bei .doc-Uploads (app.py:728) das konvertierte .docx gespeichert werden, sonst stimmt der beim Laden neu extrahierte text nicht.",
+      "proposal": "Im Plan festlegen: save_analysis verlangt proposals und wirft sonst einen klaren ValueError (nur Schlüsselname), plus Test; Hinweis auf .doc-Konvertierung für die UI-Folgestory im PR.",
+      "status": "open",
+      "created_at": "2026-12-15T16:08:41+00:00"
+    },
+    {
+      "id": "A9",
+      "severity": "niedrig",
+      "where": "specs/GO-28/plan.md:57",
+      "text": "DocumentNotFound soll 'nur die ID' nennen, aber die ID ist ein Aufrufer-Wert. test_ac_sec_05_document_loaded_only_by_id übergibt den Originalnamen als ID; wird er im Fehlertext wiederholt, steht der Name im Fehler und test_ac_sec_05_errors_name_only_id_or_checksum widerspricht sich.",
+      "proposal": "IDs vor der Abfrage gegen ^[0-9a-f]{32}$ prüfen; ungültige IDs nicht im Fehlertext wiederholen (z. B. 'Dokument nicht gefunden (ungültige ID)'); im Test den Namen im Fehlertext ausschließen.",
+      "status": "open",
+      "created_at": "2026-12-15T16:08:41+00:00"
+    },
+    {
+      "id": "A10",
+      "severity": "niedrig",
+      "where": "specs/GO-28/plan.md:37",
+      "text": "StoreConfigError deckt nur das Erzeugen der Engine ab. 'postgresql://...' ohne installierten Treiber wirft ModuleNotFoundError (keine SQLAlchemyError), Verbindungsfehler (OperationalError) treten erst bei create_all/erstem Connect auf und tragen Treibermeldungen (Host, User). Der geplante Test mit 'goaefakedriver' besteht schon ohne eigenen Schutz, weil NoSuchModuleError das Passwort nie enthält (geprüft).",
+      "proposal": "Erzeugung und create_all gemeinsam in try/except Exception kapseln und als StoreConfigError ... from None werfen; Test um den Fall 'postgresql://u:pw@...' ohne Treiber und einen Verbindungsfehler-Fall (z. B. SQLite-URL in nicht existierendem Ordner) erweitern.",
+      "status": "open",
+      "created_at": "2026-12-15T16:08:41+00:00"
+    },
+    {
+      "id": "A11",
+      "severity": "niedrig",
+      "where": "specs/GO-28/plan.md:240",
+      "text": "Constitution: 'Uploads: Dateityp und Größe begrenzen (Limit in der Konfiguration)'. service.store_document ist ein neuer Eingang für Nicht-UI-Aufrufer und schreibt beliebig große Dateien beliebigen Typs auf Azure Files; der Plan verschiebt das (R6) ohne Folge-Story.",
+      "proposal": "Entweder Limit aus der Konfiguration bereits in store_document prüfen oder eine Folge-Story benennen und im PR ausdrücklich als offenen Constitution-Punkt aufführen.",
+      "status": "open",
+      "created_at": "2026-12-15T16:08:42+00:00"
+    },
+    {
+      "id": "A12",
+      "severity": "niedrig",
+      "where": "tests/conftest.py:1",
+      "text": "isolated_store ist nicht autouse. Jeder Test, der (direkt oder über den Service) ohne Fixture speichert, schreibt in ROOT/var bzw. in eine per .env konfigurierte echte Datenbank (load_env mit override=True beim Import).",
+      "proposal": "Zusätzlich eine autouse-Schutz-Fixture (setenv GOAE_STORAGE_DIR auf tmp_path, delenv GOAE_DATABASE_URL) oder im Gate prüfen, dass ROOT/var nach dem Testlauf nicht neu entstanden ist.",
+      "status": "open",
+      "created_at": "2026-12-15T16:08:42+00:00"
+    }
+  ],
+  "completed_at": "2026-12-15T16:08:42+00:00"
+}

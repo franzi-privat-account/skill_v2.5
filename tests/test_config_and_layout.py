@@ -125,6 +125,7 @@ def test_paths_are_centralised_in_config(path):
 @pytest.mark.parametrize("module", [
     "goae.config", "goae.core.db", "goae.core.parser", "goae.core.doc_convert", "goae.core.llm_logger",
     "goae.avb.avb_updater", "goae.avb.avb_requirements", "goae.avb.avb_coverage_check", "goae.ui.diff_viewer",
+    "goae.core.store",
 ])
 def test_core_modules_import_without_streamlit(module):
     importlib.import_module(module)
