@@ -1,0 +1,91 @@
+{
+  "story": "GO-4",
+  "mode": "standard",
+  "phase": "ship",
+  "fix_attempts": 2,
+  "approvals": {
+    "build": {
+      "by": "Franziska Hirzinger",
+      "at": "2026-12-14T14:55:59+00:00"
+    },
+    "acceptance": {
+      "by": "Franziska Hirzinger",
+      "at": "2026-12-15T08:23:40+00:00"
+    }
+  },
+  "started": "2026-12-14T14:01:42+00:00",
+  "history": [
+    {
+      "at": "2026-12-14T14:01:42+00:00",
+      "phase": "require"
+    },
+    {
+      "at": "2026-12-14T14:04:02+00:00",
+      "phase": "spec-review"
+    },
+    {
+      "at": "2026-12-14T14:12:14+00:00",
+      "phase": "plan"
+    },
+    {
+      "at": "2026-12-14T14:35:53+00:00",
+      "phase": "analyze"
+    },
+    {
+      "at": "2026-12-14T14:50:49+00:00",
+      "phase": "build-approval"
+    },
+    {
+      "at": "2026-12-14T14:55:59+00:00",
+      "approval": "build",
+      "by": "Franziska Hirzinger"
+    },
+    {
+      "at": "2026-12-14T15:03:35+00:00",
+      "phase": "start"
+    },
+    {
+      "at": "2026-12-14T15:04:33+00:00",
+      "phase": "build"
+    },
+    {
+      "at": "2026-12-14T15:18:11+00:00",
+      "phase": "verify"
+    },
+    {
+      "at": "2026-12-14T15:26:28+00:00",
+      "phase": "fix"
+    },
+    {
+      "at": "2026-12-14T15:26:28+00:00",
+      "phase": "fix",
+      "attempt": 1
+    },
+    {
+      "at": "2026-12-14T20:30:56+00:00",
+      "phase": "verify"
+    },
+    {
+      "at": "2026-12-14T20:41:53+00:00",
+      "phase": "fix"
+    },
+    {
+      "at": "2026-12-14T20:41:53+00:00",
+      "phase": "fix",
+      "attempt": 2
+    },
+    {
+      "at": "2026-12-14T20:52:24+00:00",
+      "phase": "verify"
+    },
+    {
+      "at": "2026-12-14T21:09:32+00:00",
+      "phase": "ship"
+    },
+    {
+      "at": "2026-12-15T08:23:40+00:00",
+      "approval": "acceptance",
+      "by": "Franziska Hirzinger"
+    }
+  ]
+}

@@ -10,7 +10,6 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-import io
 import base64
 import json
 import os
@@ -30,20 +29,14 @@ load_env()  # nächstgelegene .env, bei jedem Lauf neu (Änderungen ohne Neustar
 
 from dataclasses import replace as dataclass_replace
 
+from goae import service
 from goae.core import llm_logger
 from goae.ui.llm_log_view import render_llm_log
 from goae.core.doc_convert import convert_doc_to_docx
 from goae.ui.diff_viewer import build_diff_html, build_document_view_html, build_highlighted_document_html
 from goae.core.db import list_versions, get_chunk, list_codes, list_codes_by_chapter, search_fulltext, get_review_items, compare_versions, update_chunk
-from goae.avb.avb_coverage_check import check_coverage
 from goae.avb.avb_updater import (
-    analyze_avb_agentic,
-    validate_avb_updates,
-    build_goae_reform_summary,
-    extract_docx_text,
     get_provision_by_topic,
-    apply_updates_docx_inplace,
-    build_change_protocol_docx,
     goae_basis_labels,
 )
 from goae.avb.avb_requirements import (
@@ -53,8 +46,6 @@ from goae.avb.avb_requirements import (
     extract_requirements_text,
     parse_requirements,
     merge_requirement_sets,
-    format_requirements_block,
-    check_requirement_refs,
     make_new_requirement,
     static_checks,
     review_requirements_llm,
@@ -742,8 +733,7 @@ def _avb_upload_and_analyze(uploaded_files, requirements, requirement_sources):
                         cache[cache_key] = convert_doc_to_docx(raw_bytes)
                 raw_bytes = cache[cache_key]
                 name = name[:-4] + ".docx"
-            avb_text = extract_docx_text(io.BytesIO(raw_bytes))
-            parsed_docs.append({"name": name, "text": avb_text, "raw_bytes": raw_bytes})
+            parsed_docs.append(service.read_document(name, raw_bytes))
         except Exception as e:
             st.error(f"Dokument '{uploaded.name}' konnte nicht gelesen werden: {e}")
 
@@ -770,11 +760,10 @@ def _avb_upload_and_analyze(uploaded_files, requirements, requirement_sources):
             return
 
         comparison = compare_versions(version_old, version_new)
-        reform_summary = build_goae_reform_summary(comparison)
+        reform_summary = service.build_goae_reform_summary(comparison)
 
         st.session_state["avb_docs"] = parsed_docs
         st.session_state["avb_results"] = []
-        requirements_block = format_requirements_block(requirements) if requirements else None
 
         n_docs = len(parsed_docs)
         progress_bar = st.progress(0, text="Start …")
@@ -786,11 +775,6 @@ def _avb_upload_and_analyze(uploaded_files, requirements, requirement_sources):
             for i, doc in enumerate(parsed_docs):
                 base = i / n_docs
                 step = 1 / n_docs
-                profiler_usage = None
-                updater_usage = None
-                profiled_codes = None
-                profiled_concepts = None
-
                 _set_progress(base, f"Dokument {i + 1}/{n_docs} ({doc['name']}): Agent 1 (Profiler) läuft …")
 
                 def _on_profiler_done(codes, concepts, _base=base, _step=step, _i=i, _name=doc["name"]):
@@ -800,46 +784,15 @@ def _avb_upload_and_analyze(uploaded_files, requirements, requirement_sources):
                         f"[{len(codes)} Ziffer(n), {len(concepts)} Konzept(e) erkannt] …",
                     )
 
-                with llm_logger.run("GoÄ-Analyse", document=doc["name"],
-                                    version_old=version_old, version_new=version_new,
-                                    requirements=", ".join(requirement_sources) or "keine"):
-                    response = analyze_avb_agentic(
-                        doc["text"], version_old, version_new, api_key=api_key,
-                        on_profiler_done=_on_profiler_done,
-                        requirements_block=requirements_block,
-                    )
-                    llm_logger.log_event("GoÄ Validierung (deterministisch)", "validation", {
-                        "proposals": [
-                            {"clause": u.clause_reference, "section": u.document_section, "valid": u.valid,
-                             "found_in_document": u.found_in_document, "is_noop": u.is_noop, "note": u.note}
-                            for u in validate_avb_updates(doc["text"], response["updates"])
-                        ],
-                    })
-                updates = response["updates"]
-                usage = response.get("usage", {})
-                profiler_usage = response.get("profiler_usage")
-                updater_usage = response.get("updater_usage")
-                profiled_codes = response.get("profiled_codes")
-                profiled_concepts = response.get("profiled_concepts")
-
-                st.session_state["avb_results"].append({
-                    "name": doc["name"],
-                    "text": doc["text"],
-                    "updates": updates,
-                    "usage": usage,
-                    "profiler_usage": profiler_usage,
-                    "updater_usage": updater_usage,
-                    "profiled_codes": profiled_codes,
-                    "profiled_concepts": profiled_concepts,
-                    "raw_bytes": doc["raw_bytes"],
-                    "requirements": requirements,
-                    "requirement_sources": requirement_sources,
-                    "requirement_gaps": response.get("requirement_gaps", []) if requirements else [],
-                    "requirement_assessment": response.get("requirement_assessment", []) if requirements else [],
-                    "version_old": version_old,
-                    "version_new": version_new,
-                    "model": llm_logger.current_model(),
-                })
+                result = service.analyze_document(
+                    doc, version_old, version_new,
+                    requirements=requirements,
+                    requirement_sources=requirement_sources,
+                    api_key=api_key,
+                    on_profiler_done=_on_profiler_done,
+                )
+                result.pop("proposals", None)  # nur Rueckgabe fuer Aufrufer ohne Oberflaeche
+                st.session_state["avb_results"].append(result)
                 _set_progress((i + 1) / n_docs, f"Dokument {i + 1}/{n_docs} ({doc['name']}): fertig.")
             st.session_state["avb_error"] = None
         except Exception as e:
@@ -905,22 +858,7 @@ def render_avb_tab():
         return
 
     for result in st.session_state["avb_results"]:
-        validated = validate_avb_updates(result["text"], result["updates"])
-        valid_updates = [u for u in validated if u.valid]
-        invalid_updates = [u for u in validated if not u.valid]
-
-        # Chronologisch nach Abschnittsnummer sortieren. Primaer document_section
-        # (strukturiertes Feld von Claude), Fallback auf clause_reference fuer
-        # Faelle ohne document_section (z.B. Altdaten).
-        def _clause_sort_key(u):
-            import re as _re
-            m = _re.search(r"(\d+(?:\.\d+)*)", getattr(u, "document_section", "") or "") \
-                or _re.search(r"(\d+(?:\.\d+)*)", u.clause_reference)
-            if not m:
-                return (999,)
-            return tuple(int(p) for p in m.group(1).split("."))
-
-        valid_updates.sort(key=_clause_sort_key)
+        valid_updates, invalid_updates = service.split_proposals(result)
 
         st.divider()
         st.subheader(f"📄 {result['name']}")
@@ -951,7 +889,8 @@ def render_avb_tab():
                     f"Konzepte: {', '.join(concepts) if concepts else '—'}"
                 )
 
-        coverage = check_coverage(result["text"], result["updates"], version_old, version_new)
+        checks_result = service.check_document(result, version_old, version_new)
+        coverage = checks_result.coverage
         if coverage.mentioned_codes:
             if not coverage.missed_codes and not coverage.factual_errors:
                 st.success(
@@ -973,10 +912,7 @@ def render_avb_tab():
             st.caption("ℹ️ Coverage-Check: keine expliziten Ziffer-Erwähnungen im Dokument gefunden (Recall-Floor nicht anwendbar).")
 
         result_requirements = result.get("requirements") or []
-        req_check = (
-            check_requirement_refs(result_requirements, valid_updates, result.get("requirement_assessment"))
-            if result_requirements else None
-        )
+        req_check = checks_result.requirements
         if req_check:
             checks = req_check["checks"]
             n_used = sum(1 for c in checks if c.used_in)
@@ -1254,25 +1190,13 @@ def render_avb_tab():
                 dl3, dl4 = dl_row2
 
                 try:
-                    clean_bytes, clean_warnings = apply_updates_docx_inplace(
-                        result["raw_bytes"],
-                        selected_updates,
-                        mark_changes=False,
-                    )
-                    marked_bytes, marked_warnings = apply_updates_docx_inplace(
-                        result["raw_bytes"],
-                        selected_updates,
-                        mark_changes=True,
-                    )
-                    tracked_bytes, tracked_warnings = apply_updates_docx_inplace(
-                        result["raw_bytes"],
-                        selected_updates,
-                        track_changes=True,
+                    export = service.export_document(
+                        result, selected_updates, original_proposals, checks_result.requirements,
                     )
 
                     dl_track.download_button(
                         "📝 Word mit Änderungsverfolgung",
-                        data=tracked_bytes,
+                        data=export.tracked,
                         file_name=f"{stem}_Aenderungsverfolgung.docx",
                         mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                         key=f"dl_tracked_{result['name']}",
@@ -1284,53 +1208,43 @@ def render_avb_tab():
 
                     dl3.download_button(
                         "📐 Stiltreu (bereinigt)",
-                        data=clean_bytes,
+                        data=export.clean,
                         file_name=f"{stem}_stiltreu_bereinigt.docx",
                         mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                         key=f"dl_inplace_clean_{result['name']}",
                     )
                     dl4.download_button(
                         "📐 Stiltreu (mit Änderungsmarkierung)",
-                        data=marked_bytes,
+                        data=export.marked,
                         file_name=f"{stem}_stiltreu_markiert.docx",
                         mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                         key=f"dl_inplace_marked_{result['name']}",
                         help="Änderungen gelb markiert, Begründung je Textstelle als Word-Kommentar.",
                     )
-                    protocol_bytes = build_change_protocol_docx(
-                        result["name"],
-                        selected_updates,
-                        original_proposals,
-                        meta={
-                            "goae_old": result.get("version_old", version_old),
-                            "goae_new": result.get("version_new", version_new),
-                            "model": result.get("model", ""),
-                            "requirements_sources": result.get("requirement_sources") or [],
-                        },
-                        requirement_checks=req_check["checks"] if req_check else None,
-                        requirement_gaps=result.get("requirement_gaps") if req_check else None,
-                    )
-                    dl5.download_button(
-                        "📋 Änderungsprotokoll",
-                        data=protocol_bytes,
-                        file_name=f"{stem}_Aenderungsprotokoll.docx",
-                        mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                        key=f"dl_protocol_{result['name']}",
-                        help="Begründung je Textstelle, GoÄ-Bezug, angewandte Vorgaben, Lücken.",
-                    )
+                    if export.protocol is None:
+                        # Wie bisher: drei Downloads bleiben, danach nur die Fehlermeldung.
+                        st.error(f"Stiltreuer Export fehlgeschlagen: {export.protocol_error}")
+                    else:
+                        dl5.download_button(
+                            "📋 Änderungsprotokoll",
+                            data=export.protocol,
+                            file_name=f"{stem}_Aenderungsprotokoll.docx",
+                            mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                            key=f"dl_protocol_{result['name']}",
+                            help="Begründung je Textstelle, GoÄ-Bezug, angewandte Vorgaben, Lücken.",
+                        )
 
-                    all_warnings = sorted(set(clean_warnings + marked_warnings + tracked_warnings))
-                    if all_warnings:
-                        with st.expander(
-                            f"⚠️ {len(all_warnings)} Klausel(n) nicht stiltreu übernehmbar"
-                        ):
-                            for warning in all_warnings:
-                                st.caption(warning)
+                        if export.warnings:
+                            with st.expander(
+                                f"⚠️ {len(export.warnings)} Klausel(n) nicht stiltreu übernehmbar"
+                            ):
+                                for warning in export.warnings:
+                                    st.caption(warning)
 
-                    st.success(
-                        f"{len(selected_updates)} Änderung(en) wurden mit den aktuellen "
-                        "HITL-Texten für den Download vorbereitet."
-                    )
+                        st.success(
+                            f"{len(selected_updates)} Änderung(en) wurden mit den aktuellen "
+                            "HITL-Texten für den Download vorbereitet."
+                        )
                 except Exception as e:
                     st.error(f"Stiltreuer Export fehlgeschlagen: {e}")
 
@@ -1359,54 +1273,16 @@ def render_avb_tab():
                     st.warning("Für den Golden-Test-Set-Lauf werden zwei GoÄ-Versionen in der DB benötigt.")
                 else:
                     v_old_gt, v_new_gt = versions_gt[0], versions_gt[min(1, len(versions_gt) - 1)]
-                    run_results = []
                     with st.spinner("Golden-Test-Set läuft …"):
-                        for case in golden["cases"]:
-                            path = ROOT / case["file_path"]
-                            try:
-                                if path.suffix.lower() == ".docx":
-                                    with open(path, "rb") as f:
-                                        text = extract_docx_text(f)
-                                else:
-                                    from pypdf import PdfReader
-                                    reader = PdfReader(str(path))
-                                    text = "\n".join(p.extract_text() or "" for p in reader.pages)
-                            except Exception as e:
-                                st.error(f"Konnte {case['document']} nicht laden: {e}")
-                                continue
-
-                            response = analyze_avb_agentic(text, v_old_gt, v_new_gt, api_key=api_key_gt)
-                            updates = response["updates"]
-                            gt_coverage = check_coverage(text, updates, v_old_gt, v_new_gt)
-
-                            n_updates = len(updates)
-                            passed = True
-                            reasons = []
-                            if "expected_min_updates" in case and n_updates < case["expected_min_updates"]:
-                                passed = False
-                                reasons.append(f"erwartet mind. {case['expected_min_updates']} Vorschläge, bekam {n_updates}")
-                            if "expected_max_updates" in case and n_updates > case["expected_max_updates"]:
-                                passed = False
-                                reasons.append(f"erwartet max. {case['expected_max_updates']} Vorschläge, bekam {n_updates}")
-                            if case.get("expected_flagged_topics_any_of"):
-                                found_topics = set()
-                                for u in updates:
-                                    found_topics.update(u.get("related_general_provisions", []))
-                                if not (found_topics & set(case["expected_flagged_topics_any_of"])):
-                                    passed = False
-                                    reasons.append("keines der erwarteten Themen wurde referenziert")
-                            if gt_coverage.factual_errors:
-                                passed = False
-                                reasons.append(f"{len(gt_coverage.factual_errors)} Faktenwidersprüche")
-
-                            run_results.append({
-                                "case": case, "n_updates": n_updates, "coverage": gt_coverage,
-                                "usage": response.get("usage", {}), "passed": passed, "reasons": reasons,
-                            })
-
-                    n_passed = sum(1 for r in run_results if r["passed"])
-                    total_cost = sum(r["usage"].get("estimated_cost_usd", 0) for r in run_results)
-                    total_time = sum(r["usage"].get("elapsed_seconds", 0) for r in run_results)
+                        golden_run = service.run_golden_test_set(
+                            golden, v_old_gt, v_new_gt, api_key=api_key_gt, root=ROOT,
+                            on_not_loadable=lambda case, error: st.error(
+                                f"Konnte {case['document']} nicht laden: {error}"),
+                        )
+                    run_results = golden_run["results"]
+                    n_passed = golden_run["summary"]["passed"]
+                    total_cost = golden_run["summary"]["total_cost_usd"]
+                    total_time = golden_run["summary"]["total_seconds"]
                     m1, m2, m3 = st.columns(3)
                     m1.metric("Bestanden", f"{n_passed} / {len(run_results)}")
                     m2.metric("Gesamtkosten", f"${total_cost:.4f}")

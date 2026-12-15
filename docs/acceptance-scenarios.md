@@ -261,3 +261,17 @@ unit is therefore a **finding**: one proposed change anchored at one place insid
 **AC-OPS-02 Database by setting.** Given a database URL, then SQLite is used in development and PostgreSQL in production without code changes.
 
 **AC-OPS-03 Data location.** Given the container, then uploaded files and the database live on a mounted volume, so an upgrade keeps them.
+
+## SVC: service layer
+
+**AC-SVC-01 Runs without Streamlit.** Given the service (`goae.service`) with `streamlit` blocked from import, when a test runs analysis, checks and export with a fake analysis, then all three complete without error.
+
+**AC-SVC-02 Analysis with validation.** Given a document, when it is analysed through the service, then it returns the analysis proposals for that document and marks each one as valid or rejected by the deterministic validation. A quote that was made up is rejected.
+
+**AC-SVC-03 Checks.** Given the analysed documents, when the checks run through the service, then each document gets the coverage check (codes that are named but not addressed) and, if client requirements are active, the requirements check (requirements used, conflicts with the new GoÄ).
+
+**AC-SVC-04 Export.** Given the selected proposals, when the export runs through the service, then it creates the Word files (tracked changes, style-true clean, style-true marked) and the change protocol. Each file opens with `python-docx` and contains the new wording or the clause reference.
+
+**AC-SVC-05 UI uses the service.** Given the user interface (`goae.ui`), when its imports are checked (architecture test), then it no longer imports analysis, validation, check or export functions of the AVB pipeline directly from `goae.avb`, only through `goae.service`.
+
+**AC-SVC-06 Golden test set.** Given a golden test set, when the service evaluates it, then each case is reported as passed or failed with reasons (minimum and maximum number of proposals, expected topics, factual contradictions), together with a total (passed, cost, duration). If a reference document is missing, the case is reported as not loadable and the other cases still run.
