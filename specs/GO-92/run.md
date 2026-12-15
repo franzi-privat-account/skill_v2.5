@@ -25,4 +25,4 @@
 - PR #7 aktualisiert und auf bereit gesetzt, Issue #6 Checkliste abgehakt.
 - Jira (Probebetrieb, write_enabled = false): würde Kommentar mit PR-Link und Gate-Ergebnis anlegen; Status "In Review" existiert nicht, daher kein Statuswechsel.
 - Doku-Entwurf: entfällt (kein für Nutzer sichtbares Verhalten geändert).
-- Abnahme durch Intent Owner: offen.
+- Abnahme durch Intent Owner: erteilt von Franziska Hirzinger (15.12.2026, im Chat).

@@ -33,7 +33,7 @@ Code-Reviewer: entfällt im Express-Modus (keine Datenschutz-Checkbox angekreuzt
 0 von 3 (keine blocker/major).
 
 ## Abnahme durch Intent Owner
-offen
+Franziska Hirzinger, 15.12.2026 (im Chat bestätigt)
 
 ## Offene Punkte für den PR-Review
 - Die vier minor-Befunde des Test-Reviewers (Dateiname-Cache, Symlink, Fehlerpfad, Feature-Test/Lint nicht konfiguriert).
