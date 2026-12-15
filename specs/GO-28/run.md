@@ -41,3 +41,20 @@ Task 1: Suite 312 passed, 1 xfailed (305 + 7 neue). Keine Abweichungen vom Plan.
 
 Task 2: Suite 325 passed, 1 xfailed (10 neue Tests). Rot-Lauf: die autouse-Fixture `isolated_store` importiert `store`, daher waren vor der Implementierung alle Tests der Suite rot (Fehler im Setup).
 Abweichungen: (1) Drei Zusatztests (A9 optional: Postgres ohne Treiber, nicht anlegbarer Ordner; `_new_id`/`_check_id`), nicht im Testplan, damit der Code test-first entsteht. (2) Die in Task 1 gemeldete Suite-Zahl 312 passt nicht zum gemessenen Stand vor Task 2 (315 passed bei HEAD 2c5ed86); die 10 neuen Tests ergeben 325. (3) `StoreConfigError` enthält nie die URL (auch nicht mit `hide_password`), nur einen festen Text.
+
+| Task | Testname | rot gesehen | grün gesehen | Commit |
+|---|---|---|---|---|
+| 3 | test_ac_ops_03_documents_and_db_live_under_storage_dir | ja (AttributeError, `put_document` fehlt) | ja | 497099d |
+| 3 | test_ac_pers_01_document_file_named_by_sha256 | ja (AttributeError) | ja | 497099d |
+| 3 | test_ac_pers_01_same_document_twice_one_file_two_ids_same_checksum | ja (AttributeError) | ja | 497099d |
+| 3 | test_ac_pers_01_db_row_has_checksum_name_size_not_content | ja (AttributeError) | ja | 497099d |
+| 3 | test_ac_pers_01_corrupted_existing_file_is_repaired_on_store | ja (AttributeError) | ja | 497099d |
+| 3 | test_ac_pers_01_load_detects_corrupted_file_without_content_in_error | ja (AttributeError) | ja | 497099d |
+| 3 | test_ac_sec_05_traversal_name_stays_inside_storage_dir (4 Parameter) | ja (AttributeError) | ja | 497099d |
+| 3 | test_ac_sec_05_document_loaded_only_by_id | ja (AttributeError) | ja | 497099d |
+| 3 | test_ac_sec_05_invalid_id_rejected_before_any_access | ja (AttributeError) | ja | 497099d |
+| 3 | test_ac_sec_05_manipulated_checksum_entry_rejected_without_path_access | ja (AttributeError) | ja | 497099d |
+| 3 | test_ac_sec_05_errors_name_only_id_or_checksum | ja (AttributeError) | ja | 497099d |
+
+Task 3: Suite 339 passed, 1 xfailed (325 + 14 Testfälle aus 11 Testfunktionen). Keine Planabweichung.
+Hinweise: (1) Rot war überall ein AttributeError wegen fehlender Funktion, ein inhaltlicher Fehlschlag ohne Implementierung ist nicht möglich. (2) `get_document` meldet DB-Lesefehler als Basis-`StoreError` (Plan nennt dafür keine eigene Unterklasse); Fehlertexte nur mit ID/Prüfsumme, ohne Cause und Context. (3) Bei manipulierter Prüfsumme nennt der Fehler nur die ID, nicht den manipulierten Wert.
