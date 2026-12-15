@@ -1,12 +1,12 @@
 ---
 story: GO-28
 title: Speicher-Grundlage für Dokumente und Analyseergebnisse
-status: ready-for-review # draft | ready-for-review | reviewed (nur Intent Owner, Standard-Modus)
+status: reviewed # draft | ready-for-review | reviewed (nur Intent Owner, Standard-Modus)
 mode: standard
 size: M
 labels: [stage-2, bf2-16]
-reviewed_by:
-reviewed_at:
+reviewed_by: Franziska Hirzinger
+reviewed_at: 15.12.2026
 ---
 
 # GO-28 – Speicher-Grundlage für Dokumente und Analyseergebnisse
