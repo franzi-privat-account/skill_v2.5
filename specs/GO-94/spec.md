@@ -1,12 +1,12 @@
 ---
 story: GO-94
 title: Lint mit ruff einrichten
-status: ready-for-review # draft | ready-for-review | reviewed (nur Intent Owner, Standard-Modus)
+status: reviewed # draft | ready-for-review | reviewed (nur Intent Owner, Standard-Modus)
 mode: standard
 size: S
 labels: []
-reviewed_by:
-reviewed_at:
+reviewed_by: Franziska Hirzinger
+reviewed_at: 15.12.2026
 ---
 
 # GO-94 – Lint mit ruff einrichten
