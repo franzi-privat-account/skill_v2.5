@@ -51,3 +51,15 @@ def fresh_provisions_cache(monkeypatch):
 
     monkeypatch.setattr(avb_updater, "_GENERAL_PROVISIONS_CACHE", {})
     return avb_updater
+
+
+@pytest.fixture(autouse=True)
+def isolated_store(tmp_path, monkeypatch):
+    """Leitet den Speicher (GO-28) jedes Tests nach tmp_path um. Kein Test darf in `ROOT/var` oder in eine
+    per `.env` konfigurierte echte Datenbank schreiben. Nach dem Test werden alle Engines freigegeben."""
+    from goae.core import store
+
+    monkeypatch.setenv("GOAE_STORAGE_DIR", str(tmp_path / "storage"))
+    monkeypatch.delenv("GOAE_DATABASE_URL", raising=False)
+    yield
+    store.reset()
