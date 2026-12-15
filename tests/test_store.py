@@ -209,3 +209,191 @@ def test_ac_sec_05_new_id_is_hex_and_check_id_rejects_everything_else():
         assert value not in str(info.value) or value == ""
         with pytest.raises(store.AnalysisNotFound):
             store._check_id(value, store.AnalysisNotFound)
+
+
+# ---------------------------------------------------------------- Task 3: Dokumentenspeicher
+
+import hashlib  # noqa: E402
+
+CONTENT_MARKER = "Geheim" + "Marker" + "4711"
+NAME_MARKER = "Name" + "Marker" + "2468"
+
+
+def _payload(text=CONTENT_MARKER):
+    return ("Synthetischer Inhalt " + text).encode("utf-8")
+
+
+def _files_under(folder):
+    return sorted(p for p in Path(folder).rglob("*") if p.is_file())
+
+
+def _doc_rows():
+    from goae.core import store
+
+    with store.Session(store._engine()) as s:
+        return [(d.id, d.sha256, d.original_name, d.size) for d in s.query(store.Document).all()]
+
+
+def test_ac_ops_03_documents_and_db_live_under_storage_dir(tmp_path):
+    from goae.core import store
+
+    doc_id = store.put_document("a.docx", _payload())
+    store.reset()
+    storage = config.storage_dir()
+    assert storage == (tmp_path / "storage").resolve()
+    assert (storage / "goae_store.db").is_file()
+    sha = hashlib.sha256(_payload()).hexdigest()
+    assert (config.documents_dir() / sha[:2] / sha).is_file()
+    assert all(storage in p.parents for p in _files_under(tmp_path))
+    assert store.get_document(doc_id)["sha256"] == sha
+
+
+def test_ac_pers_01_document_file_named_by_sha256():
+    from goae.core import store
+
+    raw = _payload()
+    store.put_document("a.docx", raw)
+    sha = hashlib.sha256(raw).hexdigest()
+    files = _files_under(config.documents_dir())
+    assert files == [config.documents_dir() / sha[:2] / sha]
+    assert files[0].read_bytes() == raw
+
+
+def test_ac_pers_01_same_document_twice_one_file_two_ids_same_checksum():
+    from goae.core import store
+
+    raw = _payload()
+    first = store.put_document("eins.docx", raw)
+    second = store.put_document("zwei.docx", raw)
+    assert first != second
+    assert len(_files_under(config.documents_dir())) == 1
+    a, b = store.get_document(first), store.get_document(second)
+    assert a["sha256"] == b["sha256"] == hashlib.sha256(raw).hexdigest()
+    assert (a["name"], b["name"]) == ("eins.docx", "zwei.docx")
+    assert a["raw_bytes"] == b["raw_bytes"] == raw
+
+
+def test_ac_pers_01_db_row_has_checksum_name_size_not_content():
+    from goae.core import store
+
+    raw = _payload()
+    doc_id = store.put_document(NAME_MARKER + ".docx", raw)
+    assert set(store.Document.__table__.columns.keys()) == {"id", "sha256", "original_name", "size", "created_at"}
+    assert _doc_rows() == [(doc_id, hashlib.sha256(raw).hexdigest(), NAME_MARKER + ".docx", len(raw))]
+    store.reset()
+    assert CONTENT_MARKER.encode() not in (config.storage_dir() / "goae_store.db").read_bytes()
+
+
+def test_ac_pers_01_corrupted_existing_file_is_repaired_on_store():
+    from goae.core import store
+
+    raw = _payload()
+    store.put_document("a.docx", raw)
+    sha = hashlib.sha256(raw).hexdigest()
+    target = config.documents_dir() / sha[:2] / sha
+    target.write_bytes(b"kaputt")
+    doc_id = store.put_document("a.docx", raw)
+    assert target.read_bytes() == raw
+    assert _files_under(config.documents_dir()) == [target]
+    assert store.get_document(doc_id)["raw_bytes"] == raw
+
+
+def test_ac_pers_01_load_detects_corrupted_file_without_content_in_error():
+    from goae.core import store
+
+    raw = _payload()
+    doc_id = store.put_document(NAME_MARKER + ".docx", raw)
+    sha = hashlib.sha256(raw).hexdigest()
+    (config.documents_dir() / sha[:2] / sha).write_bytes(_payload("Anders" + CONTENT_MARKER))
+    with pytest.raises(store.DocumentCorrupt) as info:
+        store.get_document(doc_id)
+    text = str(info.value) + repr(info.value)
+    assert doc_id in text and sha in text
+    assert CONTENT_MARKER not in text and NAME_MARKER not in text
+    assert info.value.__cause__ is None and info.value.__context__ is None
+
+
+@pytest.mark.parametrize("name", ["../x.docx", "..\\x.docx", "/tmp/x.docx", "C:\\x.docx"])
+def test_ac_sec_05_traversal_name_stays_inside_storage_dir(tmp_path, name):
+    from goae.core import store
+
+    doc_id = store.put_document(name, _payload())
+    store.reset()
+    storage = config.storage_dir()
+    assert {p.name for p in tmp_path.iterdir()} == {"storage"}
+    assert all(storage in p.parents for p in _files_under(tmp_path))
+    assert all(len(p.name) == 64 or p.name.startswith("goae_store.db") for p in _files_under(tmp_path))
+    assert store.get_document(doc_id)["name"] == name
+
+
+def test_ac_sec_05_document_loaded_only_by_id():
+    from goae.core import store
+
+    raw = _payload()
+    store.put_document("vertrag.docx", raw)
+    for value in ["vertrag.docx", "../vertrag.docx", hashlib.sha256(raw).hexdigest(), "a" * 32]:
+        with pytest.raises(store.DocumentNotFound) as info:
+            store.get_document(value)
+        assert "vertrag" not in str(info.value)
+        if value != "a" * 32:
+            assert value not in str(info.value)
+
+
+def test_ac_sec_05_invalid_id_rejected_before_any_access(monkeypatch):
+    from goae.core import store
+
+    def forbidden(*a, **k):
+        raise AssertionError("Zugriff vor ID-Prüfung")
+
+    monkeypatch.setattr(store, "_engine", forbidden)
+    monkeypatch.setattr(store, "Session", forbidden)
+    for attr in ("open", "read_bytes", "is_file", "exists"):
+        monkeypatch.setattr(Path, attr, forbidden)
+    good = "a" * 32
+    for value in ["../x", "A" * 32, "a" * 31, "a" * 33, "", good + "\n", "..\\" + "a" * 29, None]:
+        with pytest.raises(store.DocumentNotFound) as info:
+            store.get_document(value)
+        assert value is None or value == "" or value not in str(info.value)
+
+
+def test_ac_sec_05_manipulated_checksum_entry_rejected_without_path_access(monkeypatch, tmp_path):
+    from goae.core import store
+
+    doc_id = store.put_document("a.docx", _payload())
+    bait = tmp_path / "x"
+    bait.write_bytes(_payload("Koeder" + CONTENT_MARKER))
+    for evil in ["../../x", "../../../x", "A" * 64, "a" * 63, ""]:
+        with store.Session(store._engine()) as s, s.begin():
+            s.get(store.Document, doc_id).sha256 = evil
+        calls = []
+        real_open, real_read = Path.open, Path.read_bytes
+        monkeypatch.setattr(Path, "open", lambda self, *a, **k: calls.append(self) or real_open(self, *a, **k))
+        monkeypatch.setattr(Path, "read_bytes", lambda self: calls.append(self) or real_read(self))
+        with pytest.raises(store.DocumentCorrupt) as info:
+            store.get_document(doc_id)
+        monkeypatch.setattr(Path, "open", real_open)
+        monkeypatch.setattr(Path, "read_bytes", real_read)
+        assert calls == []
+        text = str(info.value) + repr(info.value)
+        assert CONTENT_MARKER not in text and (evil not in text or evil == "")
+
+
+def test_ac_sec_05_errors_name_only_id_or_checksum():
+    from goae.core import store
+
+    raw = _payload()
+    doc_id = store.put_document(NAME_MARKER + ".docx", raw)
+    sha = hashlib.sha256(raw).hexdigest()
+    (config.documents_dir() / sha[:2] / sha).unlink()
+    errors = []
+    for call in (lambda: store.get_document(doc_id), lambda: store.get_document("b" * 32),
+                 lambda: store.get_document(NAME_MARKER + ".docx")):
+        with pytest.raises(store.StoreError) as info:
+            call()
+        errors.append(info.value)
+    for exc in errors:
+        text = str(exc) + repr(exc) + repr(vars(exc))
+        assert CONTENT_MARKER not in text and NAME_MARKER not in text
+        assert exc.__cause__ is None and exc.__context__ is None
+    assert isinstance(errors[0], store.DocumentCorrupt) and doc_id in str(errors[0])
+    assert isinstance(errors[1], store.DocumentNotFound) and isinstance(errors[2], store.DocumentNotFound)

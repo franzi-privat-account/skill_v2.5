@@ -5,13 +5,17 @@ entstehen beim ersten Zugriff. Fehler verlassen das Modul nur als `StoreError` m
 Prüfsumme, Status), ohne Cause und Context, damit keine Dokumentinhalte, Namen oder Zugangsdaten
 durchsickern.
 """
+import hashlib
+import os
 import re
+import tempfile
 import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, create_engine
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
 from goae import config
 
@@ -67,6 +71,7 @@ class AnalysisResult(Base):
 
 
 _ID_RE = re.compile(r"[0-9a-f]{32}")
+_SHA_RE = re.compile(r"[0-9a-f]{64}")
 _ENGINES: dict[str, Engine] = {}
 
 
@@ -114,3 +119,81 @@ def reset() -> None:
     _ENGINES.clear()
     for engine in engines:
         engine.dispose()
+
+
+def _sha256(raw_bytes: bytes) -> str:
+    return hashlib.sha256(raw_bytes).hexdigest()
+
+
+def _write_document_file(sha: str, raw_bytes: bytes) -> None:
+    """Legt die Bytes unter `<documents>/<sha[:2]>/<sha>` ab. Eine vorhandene Datei mit richtiger Prüfsumme
+    bleibt unberührt, eine abweichende wird atomar ersetzt (Temp-Datei und `os.replace`)."""
+    folder = config.documents_dir() / sha[:2]
+    target = folder / sha
+    if target.is_file() and _sha256(target.read_bytes()) == sha:
+        return
+    folder.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=folder)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(raw_bytes)
+        os.replace(tmp_name, target)
+    finally:
+        if os.path.exists(tmp_name):
+            os.unlink(tmp_name)
+
+
+def put_document(name: str, raw_bytes: bytes) -> str:
+    """Speichert ein Dokument einmal je Prüfsumme und legt einen Datenbankeintrag (ID) an.
+
+    Der Eintrag enthält Prüfsumme, Originalname und Größe, nicht den Inhalt. Der Name geht nie in einen Pfad.
+    Dasselbe Dokument zweimal ergibt eine Datei, aber zwei IDs mit derselben Prüfsumme."""
+    sha = _sha256(raw_bytes)
+    engine = _engine()
+    document_id = _new_id()
+    failed = False
+    try:
+        _write_document_file(sha, raw_bytes)
+        with Session(engine) as session, session.begin():
+            session.add(Document(id=document_id, sha256=sha, original_name=name,
+                                 size=len(raw_bytes), created_at=_now()))
+    except (SQLAlchemyError, OSError):
+        failed = True
+    if failed:
+        raise StoreWriteError(f"Dokument konnte nicht gespeichert werden (Prüfsumme {sha})") from None
+    return document_id
+
+
+def get_document(document_id: str) -> dict:
+    """Lädt ein Dokument nur über seine ID: `{"id", "name", "sha256", "size", "raw_bytes"}`.
+
+    Der Dateipfad entsteht ausschließlich aus der gespeicherten Prüfsumme, deren Format vor jedem
+    Dateizugriff geprüft wird. Nach dem Lesen wird die Prüfsumme kontrolliert."""
+    _check_id(document_id)
+    engine = _engine()
+    failed = False
+    row = None
+    try:
+        with Session(engine) as session:
+            doc = session.get(Document, document_id)
+            if doc is not None:
+                row = (doc.sha256, doc.original_name, doc.size)
+    except SQLAlchemyError:
+        failed = True
+    if failed:
+        raise StoreError(f"Dokument konnte nicht geladen werden (ID {document_id})") from None
+    if row is None:
+        raise DocumentNotFound(f"Dokument nicht gefunden (ID {document_id})")
+    sha, name, size = row
+    if not _SHA_RE.fullmatch(sha or ""):
+        raise DocumentCorrupt(f"Dokument beschädigt (ID {document_id}, ungültige Prüfsumme)")
+    raw_bytes = None
+    try:
+        raw_bytes = (config.documents_dir() / sha[:2] / sha).read_bytes()
+    except OSError:
+        failed = True
+    if failed:
+        raise DocumentCorrupt(f"Dokumentdatei fehlt (ID {document_id}, Prüfsumme {sha})") from None
+    if _sha256(raw_bytes) != sha:
+        raise DocumentCorrupt(f"Dokumentdatei beschädigt (ID {document_id}, Prüfsumme {sha})")
+    return {"id": document_id, "name": name, "sha256": sha, "size": size, "raw_bytes": raw_bytes}
