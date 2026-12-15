@@ -89,3 +89,12 @@ Task 5a: Suite 345 passed, 1 xfailed (343 + 2 neue). `__all__` und test_architec
 
 Task 5b: Suite 354 passed, 1 xfailed (345 + 9 Testfälle aus 8 Testfunktionen). `__all__`, UI und `split_proposals` unverändert.
 Abweichungen: (1) Ein Zusatztest für fehlendes `proposals` (Analyse A8, nicht im Testplan); `save_analysis` prüft zudem, dass `version_old`, `version_new` und `model` vorhanden sind (ValueError nur mit Schlüssel). (2) `load_analysis` wirft bei nicht rekonstruierbaren Dataclass-Payloads (R8) einen `ValueError` nur mit Schlüssel; im Plan nicht ausdrücklich vorgesehen. (3) Rot war überall ein AttributeError wegen fehlender Funktionen.
+
+## Verify und Ship
+- Gate grün (354 passed, 1 xfailed).
+- Test-Reviewer: ok, 0 blocker/major, 5 minor (40 Mutationen, 36 erkannt). Code-Reviewer inkl. Datenschutz-Checkliste: ok, 0 blocker/major, 7 minor.
+- Hinweis: Während des Builds (17:32) entstand einmalig ein var/ im Projektordner mit synthetischen Testdaten (manuelle Probe); die Suite selbst legt kein var/ an (geprüft). Entfernt; var/ ist ignoriert.
+- PR #14 auf bereit gesetzt, Issue #13 Checkliste abgehakt.
+- Jira (Probebetrieb): würde Kommentar mit PR-Link und Gate-Ergebnis anlegen; kein Statuswechsel ("In Review" fehlt).
+- Doku-Entwurf: entfällt (kein für Nutzer sichtbares Verhalten).
+- Abnahme durch Intent Owner: offen.
