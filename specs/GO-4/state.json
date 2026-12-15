@@ -7,6 +7,10 @@
     "build": {
       "by": "Franziska Hirzinger",
       "at": "2026-12-14T14:55:59+00:00"
+    },
+    "acceptance": {
+      "by": "Franziska Hirzinger",
+      "at": "2026-12-15T08:23:40+00:00"
     }
   },
   "started": "2026-12-14T14:01:42+00:00",
@@ -77,6 +81,11 @@
     {
       "at": "2026-12-14T21:09:32+00:00",
       "phase": "ship"
+    },
+    {
+      "at": "2026-12-15T08:23:40+00:00",
+      "approval": "acceptance",
+      "by": "Franziska Hirzinger"
     }
   ]
 }

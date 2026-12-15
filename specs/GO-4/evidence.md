@@ -42,7 +42,7 @@ Einzelnachweise pro Task und Fix: `specs/GO-4/run.md`.
 - Zugriff nur nach SSO: vorbestehend nicht erfüllt, nicht verschlechtert (kein neuer Zugriffsweg).
 
 ## Abnahme durch Intent Owner
-offen
+Franziska Hirzinger, 15.12.2026 (im Chat: "go-4 passt", nach manuellem Rauchtest)
 
 ## Offene Punkte für den PR-Review
 - Nicht evaluiert gegen Golden Set (Entscheidung offen, CLAUDE.md).
