@@ -58,3 +58,13 @@ Abweichungen: (1) Drei Zusatztests (A9 optional: Postgres ohne Treiber, nicht an
 
 Task 3: Suite 339 passed, 1 xfailed (325 + 14 Testfälle aus 11 Testfunktionen). Keine Planabweichung.
 Hinweise: (1) Rot war überall ein AttributeError wegen fehlender Funktion, ein inhaltlicher Fehlschlag ohne Implementierung ist nicht möglich. (2) `get_document` meldet DB-Lesefehler als Basis-`StoreError` (Plan nennt dafür keine eigene Unterklasse); Fehlertexte nur mit ID/Prüfsumme, ohne Cause und Context. (3) Bei manipulierter Prüfsumme nennt der Fehler nur die ID, nicht den manipulierten Wert.
+
+| Task | Testname | rot gesehen | grün gesehen | Commit |
+|---|---|---|---|---|
+| 4 | test_ac_pers_02_store_analysis_roundtrip_after_new_connection | ja (AttributeError, `put_analysis` fehlt) | ja | a1bd1e9 |
+| 4 | test_ac_pers_02_get_analysis_unknown_or_invalid_id_names_no_value (Zusatz) | ja (AttributeError) | ja | a1bd1e9 |
+| 4 | test_ac_pers_02_save_analysis_for_unknown_document_fails_with_id_only | ja (AttributeError) | ja | a1bd1e9 |
+| 4 | test_ac_sec_05_db_errors_hide_parameters (Dokument- und Analysefall, Marker, caplog, Cause/Context None, kein `params`) | ja (AttributeError) | ja | a1bd1e9 |
+
+Task 4: Suite 343 passed, 1 xfailed (339 + 4 neue).
+Abweichungen: (1) Ein Zusatztest (`get_analysis` mit unbekannter/ungültiger ID), nicht im Testplan. (2) Rot war ein AttributeError wegen fehlender Funktionen. (3) Der Test `db_errors_hide_parameters` besteht dank Übersetzung an der Modulgrenze; `hide_parameters` selbst belegt `test_ac_sec_05_engine_created_with_hide_parameters`. (4) `get_analysis` meldet DB-Lesefehler als Basis-`StoreError` (wie `get_document`).
