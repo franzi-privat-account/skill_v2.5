@@ -1,0 +1,18 @@
+{
+  "story": "GO-94",
+  "mode": "standard",
+  "phase": "spec-review",
+  "fix_attempts": 0,
+  "approvals": {},
+  "started": "2026-12-15T10:08:18+00:00",
+  "history": [
+    {
+      "at": "2026-12-15T10:08:18+00:00",
+      "phase": "require"
+    },
+    {
+      "at": "2026-12-15T10:08:18+00:00",
+      "phase": "spec-review"
+    }
+  ]
+}
