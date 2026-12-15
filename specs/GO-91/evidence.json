@@ -1,0 +1,37 @@
+{
+  "story": "GO-91",
+  "at": "2026-12-15T08:54:19+00:00",
+  "passed": true,
+  "results": [
+    {
+      "check": "tests",
+      "passed": true,
+      "exit": 0,
+      "tail": "........................................................................ [ 24%]\n................x..............................x........................ [ 48%]\n........................................................................ [ 73%]\n........................................................................ [ 97%]\n......                                                                   [100%]\n=========================== short test summary info ============================\nXFAIL tests/test_avb_updater.py::test_get_provision_by_topic_respects_path_argument - BUG: get_provision_by_topic cached die erste Datei prozessweit und ignoriert spaetere path-Argumente\nXFAIL tests/test_config_and_layout.py::test_golden_test_set_reference_documents_exist - Die Referenzdokumente des Golden-Test-Sets liegen in context/, das nicht im Repo ist. Entweder Dateien nachliefern oder file_path anpassen.\n292 passed, 2 xfailed in 9.53s\n"
+    },
+    {
+      "check": "spec-format",
+      "passed": true,
+      "exit": 0,
+      "tail": "Spec GO-91: Form in Ordnung.\n"
+    },
+    {
+      "check": "freigaben-analyse",
+      "passed": true,
+      "exit": 0,
+      "tail": "Build erlaubt (Analyse-Gate offen (Express (Analyse wird übersprungen)))\n"
+    },
+    {
+      "check": "ac-id-traceability",
+      "passed": true,
+      "exit": 0,
+      "tail": "OK   AC-GOZ-01\nOK   AC-GOZ-02\nOK   AC-GOZ-03\n\nAlle 3 AC-IDs haben Tests.\n"
+    },
+    {
+      "check": "secret-scan",
+      "passed": true,
+      "exit": 0,
+      "tail": ""
+    }
+  ]
+}
