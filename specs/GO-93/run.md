@@ -29,3 +29,10 @@ Alle drei Tests wurden vor den Mutationen geschrieben und liefen ohne Mutation s
 - Lint: nicht konfiguriert (`lint_command` leer), nicht als grün belegbar.
 - Feature-Test: nicht konfiguriert (`feature_test_command` leer, `feature_test_required = false`), nicht ausgeführt.
 - Abweichung vom Plan: ein gemeinsamer Commit für Task 1, 3, 5 (Auftrag) statt je Task; Mutation 06 als "Eintrag `{}` vor dem `open` anlegen", Mutation 07 mit inline `__import__("os")` statt `import os`.
+
+## Verify und Ship
+- Gate grün (305 passed, 1 xfailed). Test-Reviewer: ok, 0 blocker/major, 2 minor; 12 zusätzliche Mutationen alle erkannt.
+- PR #10 auf bereit gesetzt, Issue #9 Checkliste abgehakt.
+- Jira (Probebetrieb): würde Kommentar mit PR-Link und Gate-Ergebnis anlegen; kein Statuswechsel ("In Review" fehlt).
+- Doku-Entwurf: entfällt (nur Tests).
+- Abnahme durch Intent Owner: offen.

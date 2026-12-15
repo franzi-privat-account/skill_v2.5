@@ -1,0 +1,37 @@
+{
+  "story": "GO-93",
+  "at": "2026-12-15T10:12:13+00:00",
+  "passed": true,
+  "results": [
+    {
+      "check": "tests",
+      "passed": true,
+      "exit": 0,
+      "tail": "........................................................................ [ 23%]\n...........................................................x............ [ 47%]\n........................................................................ [ 70%]\n........................................................................ [ 94%]\n..................                                                       [100%]\n=========================== short test summary info ============================\nXFAIL tests/test_config_and_layout.py::test_golden_test_set_reference_documents_exist - Die Referenzdokumente des Golden-Test-Sets liegen in context/, das nicht im Repo ist. Entweder Dateien nachliefern oder file_path anpassen.\n305 passed, 1 xfailed in 8.53s\n"
+    },
+    {
+      "check": "spec-format",
+      "passed": true,
+      "exit": 0,
+      "tail": "Spec GO-93: Form in Ordnung.\n"
+    },
+    {
+      "check": "freigaben-analyse",
+      "passed": true,
+      "exit": 0,
+      "tail": "Build erlaubt (Analyse-Gate offen (Express (Analyse wird übersprungen)))\n"
+    },
+    {
+      "check": "ac-id-traceability",
+      "passed": true,
+      "exit": 0,
+      "tail": "OK   AC-PROV-05\nOK   AC-PROV-06\nOK   AC-PROV-07\n\nAlle 3 AC-IDs haben Tests.\n"
+    },
+    {
+      "check": "secret-scan",
+      "passed": true,
+      "exit": 0,
+      "tail": ""
+    }
+  ]
+}
