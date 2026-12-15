@@ -8,4 +8,6 @@ pypdf>=5.0.0,<7
 # .doc-Konvertierung via Microsoft Word COM (nur Windows mit installiertem Word)
 comtypes>=1.4; sys_platform == "win32"
 
+# Datenbankzugriff der Speicher-Grundlage (GO-28, D4: SQLite jetzt, PostgreSQL später)
+SQLAlchemy==2.1.10
 pytest
