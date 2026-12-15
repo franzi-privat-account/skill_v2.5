@@ -24,7 +24,7 @@ die Tests am fehlenden Paket `anthropic`:
 python -m venv .venv-local
 .venv-local\Scripts\activate
 pip install -r requirements.txt
-python -m pytest -q            # erwartet: 202 passed, 3 xfailed
+python -m pytest -q            # erwartet (Stand 15.12.2026): 302 passed, 1 xfailed
 claude --plugin-dir <Pfad>\storyflow-marketplace\plugins\storyflow
 ```
 

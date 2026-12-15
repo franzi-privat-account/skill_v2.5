@@ -40,7 +40,7 @@ Das Team prüft und korrigiert diese Datei. Alle Pfade stammen aus dem Repo.
 - API-Schlüssel nie loggen, nie in der Oberfläche abfragen (aktuell noch in `ui/app.py`).
 
 ## Tests
-- `python -m pytest -q`. Aktuell 205 Tests, davon 3 als bekannte Fehler markiert (`xfail`).
+- `python -m pytest -q`. Stand 15.12.2026 (nach GO-92): 302 passed, 1 xfailed (`test_golden_test_set_reference_documents_exist`, Referenzdokumente fehlen im Repo). Die Zahl wächst mit jeder Story; maßgeblich ist der letzte Lauf auf `main`.
 - Fixtures in `tests/conftest.py`: `make_db` (isolierte SQLite), `isolated_llm_log`,
   `fresh_provisions_cache`. Kein Test ruft die echte API oder die produktive DB auf.
 - Neue Tests tragen die AC-ID aus dem Katalog im Namen:
