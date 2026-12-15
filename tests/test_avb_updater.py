@@ -207,6 +207,48 @@ def test_ac_prov_04_relative_and_absolute_path_share_cache(fresh_provisions_cach
     assert len(up._GENERAL_PROVISIONS_CACHE) == 1
 
 
+def test_ac_prov_05_same_filename_in_different_dirs_kept_apart(fresh_provisions_cache, tmp_path):
+    dir_a = tmp_path / "a"
+    dir_b = tmp_path / "b"
+    dir_a.mkdir()
+    dir_b.mkdir()
+    file_a = dir_a / "provisions.json"
+    file_b = dir_b / "provisions.json"
+    _write_provisions(file_a, "Thema A")
+    _write_provisions(file_b, "Thema B")
+    assert up.get_provision_by_topic("Thema A", file_a)["new_reference"] == "neu Thema A"
+    assert up.get_provision_by_topic("Thema B", file_b)["new_reference"] == "neu Thema B"
+    assert up.get_provision_by_topic("Thema B", file_a) is None
+    assert up.get_provision_by_topic("Thema A", file_b) is None
+    assert len(up._GENERAL_PROVISIONS_CACHE) == 2
+
+
+def test_ac_prov_06_missing_file_not_cached_and_loaded_later(fresh_provisions_cache, tmp_path):
+    path = tmp_path / "provisions.json"
+    with pytest.raises(FileNotFoundError):
+        up.get_provision_by_topic("Thema A", path)
+    assert up._GENERAL_PROVISIONS_CACHE == {}
+    _write_provisions(path, "Thema A")
+    assert up.get_provision_by_topic("Thema A", path)["new_reference"] == "neu Thema A"
+    assert len(up._GENERAL_PROVISIONS_CACHE) == 1
+
+
+def test_ac_prov_07_symlink_and_target_share_one_cache_entry(fresh_provisions_cache, tmp_path):
+    target = tmp_path / "provisions.json"
+    link = tmp_path / "link.json"
+    _write_provisions(target, "Thema A", "Thema B")
+    try:
+        link.symlink_to(target)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"Symlinks hier nicht anlegbar (z. B. Windows ohne Rechte): {exc}")
+    first = up.get_provision_by_topic("Thema A", target)
+    _write_provisions(target, "Thema X")  # Ziel ueberschreiben: veralteter Inhalt beweist Cache-Treffer
+    via_link = up.get_provision_by_topic("Thema A", link)
+    assert first["new_reference"] == "neu Thema A"
+    assert via_link == first
+    assert len(up._GENERAL_PROVISIONS_CACHE) == 1
+
+
 # --- Labels und Kommentare -------------------------------------------------------------------
 
 def _update(**kw):
