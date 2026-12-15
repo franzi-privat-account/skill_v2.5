@@ -8,3 +8,4 @@
 - Plan: Planer; unabhängiges Plan-Review (0 blocker, 2 major, 11 minor) eingearbeitet.
 - Analyse: 0 kritisch, 1 hoch (A1, im Plan aufgelöst), 11 niedrig (eingearbeitet bzw. als Risiko/Folge-Story geführt).
 - Build-Gate (15.12.2026): freigegeben von Franziska Hirzinger.
+- Start: Branch feature/GO-28-speicher-grundlage-dokumente-analysen, Issue #13, Draft-PR #14 (REST). Jira (Probebetrieb): würde GO-28 auf In Progress setzen, zuweisen und mit Branch und PR-Link kommentieren.
