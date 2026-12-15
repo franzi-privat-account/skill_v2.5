@@ -5,18 +5,20 @@ Analyse, deterministische Validierung und Sortierung der Vorschlaege. Der Code i
 Prompts bleiben unveraendert.
 """
 import io
+import json
 import re
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
 from goae.avb.avb_coverage_check import CoverageReport, check_coverage
-from goae.avb.avb_requirements import check_requirement_refs, format_requirements_block
+from goae.avb.avb_requirements import Requirement, check_requirement_refs, format_requirements_block
 from goae.avb.avb_updater import (
     analyze_avb_agentic,
     apply_updates_docx_inplace,
     build_change_protocol_docx,
     build_goae_reform_summary,  # noqa: F401  (weitergereicht an die Oberflaeche)
+    ValidatedUpdate,
     extract_docx_text,
     validate_avb_updates,
 )
@@ -57,6 +59,76 @@ def load_document(document_id: str) -> dict:
     doc = read_document(stored["name"], stored["raw_bytes"])
     doc["document_id"] = stored["id"]
     return doc
+
+
+# Felder, die nicht in der Payload stehen: Versionen und Modell nur in den Spalten, `name` kommt aus
+# dem Dokument, `text` und `raw_bytes` aus dem Dokumentenspeicher (je Feld genau eine Quelle).
+_NOT_IN_PAYLOAD = ("text", "raw_bytes", "name", "version_old", "version_new", "model")
+_DATACLASS_LISTS = {"proposals": ValidatedUpdate, "requirements": Requirement}
+
+
+def save_analysis(document_id: str, result: dict) -> str:
+    """Speichert ein Ergebnis von `analyze_document` zum Dokument `document_id` und gibt die Analyse-ID zurueck.
+
+    `result` muss `proposals`, `version_old`, `version_new` und `model` enthalten. Die Payload ist das
+    Ergebnis ohne `text`, `raw_bytes`, `name`, `version_old`, `version_new` und `model`. `proposals`
+    (`ValidatedUpdate`) und `requirements` (`Requirement`) werden per `dataclasses.asdict` zu Dicts.
+    Versionen und Modell gehen nur in die Spalten.
+
+    Grenzen der JSON-Speicherung ("verlustfrei" gilt fuer die heutigen Ergebnisformen): nur String-Schluessel
+    (andere werden von JSON still zu Strings), Tupel werden zu Listen, NaN/Infinity werden abgelehnt.
+    Nicht serialisierbare Werte ergeben einen `ValueError`, der nur den obersten Schluessel nennt
+    (ohne Wert, ohne Cause und Context)."""
+    bad_key = None
+    for key in ("proposals", "version_old", "version_new", "model"):
+        if key not in result:
+            bad_key = key
+            break
+    payload: dict = {}
+    if bad_key is None:
+        for key, value in result.items():
+            if key in _NOT_IN_PAYLOAD:
+                continue
+            try:
+                if key in _DATACLASS_LISTS:
+                    value = [asdict(item) for item in value]
+                json.dumps(value, allow_nan=False)
+            except Exception:  # bewusst breit: weder Wert noch Ausnahmetext verlassen diese Stelle
+                bad_key = key
+                break
+            payload[key] = value
+    if bad_key is not None:
+        raise ValueError(f"Analyse nicht speicherbar (Schluessel: {bad_key})") from None
+    return store.put_analysis(document_id, payload, version_old=result["version_old"],
+                              version_new=result["version_new"], model=result["model"])
+
+
+def load_analysis(analysis_id: str) -> dict:
+    """Laedt eine gespeicherte Analyse ueber ihre ID, in der Form von `analyze_document`.
+
+    `proposals` sind ein **Snapshot** der beim Speichern vorliegenden validierten Vorschlaege. Beim Laden wird
+    nicht neu validiert. `split_proposals` und `check_document` (und die Oberflaeche) validieren bewusst neu
+    aus `text` und `updates` und lesen `proposals` nicht. Bei unveraenderten Ergebnissen stimmen beide
+    ueberein (die Validierung ist deterministisch); weichen die gespeicherten Flags ab, etwa nach einer
+    Aenderung der Validierungslogik, gilt fuer alle nachgelagerten Funktionen der neu validierte Stand.
+
+    `version_old`, `version_new` und `model` kommen nur aus den Spalten, `name`, `text` und `raw_bytes`
+    aus dem Dokumentenspeicher (`load_document`)."""
+    row = store.get_analysis(analysis_id)
+    doc = load_document(row["document_id"])
+    result = dict(row["payload"])
+    bad_key = None
+    for key, cls in _DATACLASS_LISTS.items():
+        try:
+            result[key] = [cls(**item) for item in result[key]]
+        except Exception:  # bewusst breit: keine Inhalte in der Fehlermeldung
+            bad_key = key
+            break
+    if bad_key is not None:
+        raise ValueError(f"Analyse nicht lesbar (Schluessel: {bad_key})") from None
+    result.update(name=doc["name"], text=doc["text"], raw_bytes=doc["raw_bytes"],
+                  version_old=row["version_old"], version_new=row["version_new"], model=row["model"])
+    return result
 
 
 def analyze_document(

@@ -514,3 +514,190 @@ def test_ac_sec_05_service_load_document_only_by_id():
         with pytest.raises(store.DocumentNotFound) as info:
             service.load_document(value)
         assert "vertrag" not in str(info.value)
+
+
+# ---------------------------------------------------------------- Task 5b: Analyse über den Service
+
+_A_TEXT = ("§ 2.1 Die Erstattung erfolgt nach GoÄ in der bisherigen Fassung.\n"
+           "§ 4.1 Leistungen werden nach Ziffer 1 erstattet.")
+
+
+@pytest.fixture
+def pipeline_env(make_db, isolated_llm_log, fresh_provisions_cache):
+    """Isolierte Versionen-DB, Log in tmp, Provisions-Cache frisch (wie in test_service.py)."""
+    return None
+
+
+def _a_update(clause, section, original, proposed):
+    return {
+        "clause_reference": clause, "document_section": section, "original_excerpt": original,
+        "proposed_text": proposed, "reasoning": "synthetisch", "related_goae_codes": ["1"],
+        "related_general_provisions": [],
+    }
+
+
+def _a_fake(updates):
+    def fake(avb_text, version_old, version_new, api_key=None, on_profiler_done=None, requirements_block=None):
+        return {
+            "updates": updates,
+            "requirement_gaps": [{"thema": "Lücke"}],
+            "requirement_assessment": [{"id": "VG-01"}],
+            "usage": {"estimated_cost_usd": 0.5, "elapsed_seconds": 2.0},
+            "profiler_usage": {"input_tokens": 1},
+            "updater_usage": {"input_tokens": 2},
+            "profiled_codes": ["1"],
+            "profiled_concepts": ["Beratung"],
+        }
+    return fake
+
+
+def _a_docx_bytes():
+    import io
+
+    import docx
+
+    d = docx.Document()
+    for line in _A_TEXT.split("\n"):
+        d.add_paragraph(line)
+    buf = io.BytesIO()
+    d.save(buf)
+    return buf.getvalue()
+
+
+def _analyzed(with_requirements=True):
+    """Dokument speichern und mit Fake-Analyse analysieren: ein gültiger, ein verworfener Vorschlag."""
+    from goae import service
+    from goae.avb.avb_requirements import Requirement
+
+    document_id = service.store_document("avb.docx", _a_docx_bytes())
+    doc = service.load_document(document_id)
+    updates = [
+        _a_update("§ 2.1", "§ 2.1", "nach GoÄ in der bisherigen Fassung", "nach GoÄ in der neuen Fassung"),
+        _a_update("§ 4.1", "§ 4.1", "erfundenes Zitat, das nicht im Text steht", "egal"),
+    ]
+    reqs = [Requirement(id="VG-01", title="Titel", text="Text", source="Quelle.docx")] if with_requirements else []
+    result = service.analyze_document(doc, "OLD", "NEW", requirements=reqs,
+                                      requirement_sources=["Quelle.docx"] if reqs else [],
+                                      analyze_fn=_a_fake(updates))
+    return document_id, result
+
+
+def test_ac_pers_02_proposals_keep_valid_and_rejected_status(pipeline_env):
+    from goae import service
+
+    document_id, result = _analyzed()
+    assert [u.valid for u in result["proposals"]] == [True, False]
+    analysis_id = service.save_analysis(document_id, result)
+    loaded = service.load_analysis(analysis_id)
+    assert [u.valid for u in loaded["proposals"]] == [True, False]
+    assert loaded["proposals"] == result["proposals"]
+    assert all(type(u).__name__ == "ValidatedUpdate" for u in loaded["proposals"])
+
+
+def test_ac_pers_02_loaded_proposals_match_revalidation(pipeline_env):
+    from goae import service
+    from goae.avb.avb_updater import validate_avb_updates
+    from goae.core import store
+
+    document_id, result = _analyzed()
+    analysis_id = service.save_analysis(document_id, result)
+    store.reset()
+    loaded = service.load_analysis(analysis_id)
+    assert loaded["proposals"] == validate_avb_updates(loaded["text"], loaded["updates"])
+    valid, rejected = service.split_proposals(loaded)
+    assert valid == [u for u in loaded["proposals"] if u.valid]
+    assert rejected == [u for u in loaded["proposals"] if not u.valid]
+    assert len(valid) == 1 and len(rejected) == 1
+
+
+def test_ac_pers_02_load_analysis_returns_snapshot_without_revalidation(pipeline_env):
+    import dataclasses
+
+    from goae import service
+
+    document_id, result = _analyzed()
+    # gespeicherte Flags weichen bewusst von der Neuvalidierung ab
+    result["proposals"] = [dataclasses.replace(u, valid=not u.valid) for u in result["proposals"]]
+    analysis_id = service.save_analysis(document_id, result)
+    loaded = service.load_analysis(analysis_id)
+    assert [u.valid for u in loaded["proposals"]] == [False, True]  # Snapshot, nicht neu validiert
+    valid, rejected = service.split_proposals(loaded)  # folgt der Neuvalidierung
+    assert [u.clause_reference for u in valid] == ["§ 2.1"]
+    assert [u.clause_reference for u in rejected] == ["§ 4.1"]
+    assert "Snapshot" in service.load_analysis.__doc__
+
+
+def test_ac_pers_02_versions_and_model_from_columns_only(pipeline_env):
+    from goae import service
+    from goae.core import store
+
+    document_id, result = _analyzed()
+    result["version_old"], result["version_new"], result["model"] = "V-A", "V-B", "modell-x"
+    analysis_id = service.save_analysis(document_id, result)
+    row = store.get_analysis(analysis_id)
+    assert not {"version_old", "version_new", "model"} & set(row["payload"])
+    assert (row["version_old"], row["version_new"], row["model"]) == ("V-A", "V-B", "modell-x")
+    loaded = service.load_analysis(analysis_id)
+    assert (loaded["version_old"], loaded["version_new"], loaded["model"]) == ("V-A", "V-B", "modell-x")
+
+
+def test_ac_pers_02_payload_has_no_text_and_no_raw_bytes(pipeline_env):
+    from goae import service
+    from goae.core import store
+
+    document_id, result = _analyzed()
+    payload = store.get_analysis(service.save_analysis(document_id, result))["payload"]
+    assert not {"text", "raw_bytes", "name"} & set(payload)
+    assert "Erstattung erfolgt" not in str(payload)
+
+
+@pytest.mark.parametrize("key, value_factory", [
+    ("usage", lambda marker: {"bad": object(), "marker": marker}),
+    ("profiled_codes", lambda marker: [float("nan")]),
+])
+def test_ac_pers_02_serialization_error_names_only_key(pipeline_env, key, value_factory):
+    from goae import service
+
+    marker = "Geheim" + "Marker" + "4711"
+
+    class Unserializable:
+        def __repr__(self):
+            return marker
+
+        __str__ = __repr__
+
+    document_id, result = _analyzed()
+    result[key] = value_factory(marker)
+    if key == "usage":
+        result[key]["bad"] = Unserializable()
+    with pytest.raises(ValueError) as info:
+        service.save_analysis(document_id, result)
+    text = str(info.value) + repr(info.value)
+    assert key in text and marker not in text and "nan" not in text.lower()
+    assert info.value.__cause__ is None and info.value.__context__ is None
+
+
+def test_ac_pers_02_save_analysis_without_proposals_names_only_key(pipeline_env):
+    from goae import service
+
+    document_id, result = _analyzed()
+    del result["proposals"]
+    with pytest.raises(ValueError) as info:
+        service.save_analysis(document_id, result)
+    assert "proposals" in str(info.value)
+    assert info.value.__cause__ is None and info.value.__context__ is None
+
+
+def test_ac_pers_02_service_analyze_store_save_reload_equals_original(pipeline_env):
+    from goae import service
+    from goae.core import store
+
+    document_id, result = _analyzed()
+    analysis_id = service.save_analysis(document_id, result)
+    store.reset()
+    loaded = service.load_analysis(analysis_id)
+    assert loaded == result
+    for key in ("proposals", "requirements", "usage", "version_old", "version_new", "model"):
+        assert loaded[key] == result[key]
+    assert (loaded["version_old"], loaded["version_new"]) == ("OLD", "NEW")
+    assert service.split_proposals(loaded) == service.split_proposals(result)
