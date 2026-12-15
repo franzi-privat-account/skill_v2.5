@@ -1,0 +1,69 @@
+{
+  "story": "GO-92",
+  "mode": "express",
+  "phase": "ship",
+  "fix_attempts": 0,
+  "approvals": {
+    "build": {
+      "by": "Franziska Hirzinger",
+      "at": "2026-12-15T09:42:29+00:00"
+    },
+    "acceptance": {
+      "by": "Franziska Hirzinger",
+      "at": "2026-12-15T09:59:04+00:00"
+    }
+  },
+  "started": "2026-12-15T09:34:52+00:00",
+  "history": [
+    {
+      "at": "2026-12-15T09:34:52+00:00",
+      "phase": "require"
+    },
+    {
+      "at": "2026-12-15T09:34:52+00:00",
+      "phase": "plan"
+    },
+    {
+      "at": "2026-12-15T09:36:01+00:00",
+      "phase": "build-approval"
+    },
+    {
+      "at": "2026-12-15T09:40:49+00:00",
+      "phase": "require"
+    },
+    {
+      "at": "2026-12-15T09:40:49+00:00",
+      "phase": "plan"
+    },
+    {
+      "at": "2026-12-15T09:41:36+00:00",
+      "phase": "build-approval"
+    },
+    {
+      "at": "2026-12-15T09:42:29+00:00",
+      "approval": "build",
+      "by": "Franziska Hirzinger"
+    },
+    {
+      "at": "2026-12-15T09:42:37+00:00",
+      "phase": "start"
+    },
+    {
+      "at": "2026-12-15T09:42:57+00:00",
+      "phase": "build"
+    },
+    {
+      "at": "2026-12-15T09:50:18+00:00",
+      "phase": "verify"
+    },
+    {
+      "at": "2026-12-15T09:52:32+00:00",
+      "phase": "ship"
+    },
+    {
+      "at": "2026-12-15T09:59:04+00:00",
+      "approval": "acceptance",
+      "by": "Franziska Hirzinger"
+    }
+  ]
+}

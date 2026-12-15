@@ -46,8 +46,8 @@ def isolated_llm_log(tmp_path, monkeypatch):
 
 @pytest.fixture
 def fresh_provisions_cache(monkeypatch):
-    """avb_updater cached die Paragraphen-Referenzdatei prozessweit; Tests starten ohne Cache."""
+    """avb_updater cached die Paragraphen-Referenzdateien prozessweit pro Pfad; Tests starten mit leerem Cache."""
     from goae.avb import avb_updater
 
-    monkeypatch.setattr(avb_updater, "_GENERAL_PROVISIONS_CACHE", None)
+    monkeypatch.setattr(avb_updater, "_GENERAL_PROVISIONS_CACHE", {})
     return avb_updater

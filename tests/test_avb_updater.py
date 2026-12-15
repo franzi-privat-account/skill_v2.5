@@ -151,14 +151,60 @@ def test_get_provision_by_topic(fresh_provisions_cache, provisions_file):
     assert up.get_provision_by_topic("Gibt es nicht", provisions_file) is None
 
 
-@pytest.mark.xfail(strict=True, reason="BUG: get_provision_by_topic cached die erste Datei prozessweit und "
-                                       "ignoriert spaetere path-Argumente")
 def test_get_provision_by_topic_respects_path_argument(fresh_provisions_cache, provisions_file, tmp_path):
     other = tmp_path / "other.json"
     other.write_text(json.dumps({"provisions": [{"topic": "Thema B", "old_reference": "x", "new_reference": "y"}]}),
                      encoding="utf-8")
     assert up.get_provision_by_topic("Thema A", provisions_file) is not None
     assert up.get_provision_by_topic("Thema B", other) is not None
+
+
+def _write_provisions(path, *topics):
+    path.write_text(json.dumps({"provisions": [
+        {"topic": t, "old_reference": f"alt {t}", "new_reference": f"neu {t}"} for t in topics]}),
+        encoding="utf-8")
+
+
+def test_ac_prov_01_each_path_returns_its_own_provisions(fresh_provisions_cache, tmp_path):
+    file_a = tmp_path / "a.json"
+    file_b = tmp_path / "b.json"
+    _write_provisions(file_a, "Thema A")
+    _write_provisions(file_b, "Thema B")
+    assert up.get_provision_by_topic("Thema A", file_a)["new_reference"] == "neu Thema A"
+    assert up.get_provision_by_topic("Thema B", file_b)["new_reference"] == "neu Thema B"
+    assert up.get_provision_by_topic("Thema A", file_b) is None
+    assert up.get_provision_by_topic("Thema B", file_a) is None
+
+
+def test_ac_prov_02_same_path_read_only_once(fresh_provisions_cache, tmp_path):
+    file_a = tmp_path / "a.json"
+    _write_provisions(file_a, "Thema A", "Thema B")
+    first = up.get_provision_by_topic("Thema A", file_a)
+    file_a.unlink()
+    second = up.get_provision_by_topic("Thema B", file_a)  # wirft FileNotFoundError, wenn neu gelesen
+    assert first["new_reference"] == "neu Thema A"
+    assert second["new_reference"] == "neu Thema B"
+
+
+def test_ac_prov_03_default_path_unchanged_after_other_path(fresh_provisions_cache, provisions_file):
+    from goae.config import GENERAL_PROVISIONS_PATH
+
+    shipped = json.loads(GENERAL_PROVISIONS_PATH.read_text(encoding="utf-8"))["provisions"][0]
+    assert up.get_provision_by_topic("Thema A", provisions_file) is not None
+    assert up.get_provision_by_topic(shipped["topic"]) == shipped
+    assert up.get_provision_by_topic("Gibt es nicht") is None
+
+
+def test_ac_prov_04_relative_and_absolute_path_share_cache(fresh_provisions_cache, tmp_path, monkeypatch):
+    from pathlib import Path
+
+    monkeypatch.chdir(tmp_path)
+    _write_provisions(tmp_path / "provisions.json", "Thema A", "Thema B")
+    first = up.get_provision_by_topic("Thema A", Path("provisions.json"))
+    (tmp_path / "provisions.json").unlink()
+    assert up.get_provision_by_topic("Thema A", tmp_path / "provisions.json") == first
+    assert up.get_provision_by_topic("Thema B", tmp_path / "provisions.json")["new_reference"] == "neu Thema B"
+    assert len(up._GENERAL_PROVISIONS_CACHE) == 1
 
 
 # --- Labels und Kommentare -------------------------------------------------------------------
