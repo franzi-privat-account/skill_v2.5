@@ -1,0 +1,48 @@
+{
+  "story": "GO-92",
+  "mode": "express",
+  "phase": "start",
+  "fix_attempts": 0,
+  "approvals": {
+    "build": {
+      "by": "Franziska Hirzinger",
+      "at": "2026-12-15T09:42:29+00:00"
+    }
+  },
+  "started": "2026-12-15T09:34:52+00:00",
+  "history": [
+    {
+      "at": "2026-12-15T09:34:52+00:00",
+      "phase": "require"
+    },
+    {
+      "at": "2026-12-15T09:34:52+00:00",
+      "phase": "plan"
+    },
+    {
+      "at": "2026-12-15T09:36:01+00:00",
+      "phase": "build-approval"
+    },
+    {
+      "at": "2026-12-15T09:40:49+00:00",
+      "phase": "require"
+    },
+    {
+      "at": "2026-12-15T09:40:49+00:00",
+      "phase": "plan"
+    },
+    {
+      "at": "2026-12-15T09:41:36+00:00",
+      "phase": "build-approval"
+    },
+    {
+      "at": "2026-12-15T09:42:29+00:00",
+      "approval": "build",
+      "by": "Franziska Hirzinger"
+    },
+    {
+      "at": "2026-12-15T09:42:37+00:00",
+      "phase": "start"
+    }
+  ]
+}
