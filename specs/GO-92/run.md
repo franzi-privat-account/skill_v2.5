@@ -19,3 +19,10 @@
 - Lint: nicht konfiguriert (lint_command leer), übersprungen.
 - Feature-Test: nicht konfiguriert (feature_test_command leer, nicht Pflicht), nicht ausgeführt.
 - Abweichungen vom Plan: keine.
+
+## Verify und Ship
+- Gate grün (302 passed, 1 xfailed). Test-Reviewer: ok, 0 blocker/major, 5 minor (siehe evidence.md). Mutationsnachweis für 02/04: ohne `resolve()` bzw. mit Neulesen werden beide rot.
+- PR #7 aktualisiert und auf bereit gesetzt, Issue #6 Checkliste abgehakt.
+- Jira (Probebetrieb, write_enabled = false): würde Kommentar mit PR-Link und Gate-Ergebnis anlegen; Status "In Review" existiert nicht, daher kein Statuswechsel.
+- Doku-Entwurf: entfällt (kein für Nutzer sichtbares Verhalten geändert).
+- Abnahme durch Intent Owner: offen.

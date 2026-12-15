@@ -1,7 +1,7 @@
 {
   "story": "GO-92",
   "mode": "express",
-  "phase": "verify",
+  "phase": "ship",
   "fix_attempts": 0,
   "approvals": {
     "build": {
@@ -51,6 +51,10 @@
     {
       "at": "2026-12-15T09:50:18+00:00",
       "phase": "verify"
+    },
+    {
+      "at": "2026-12-15T09:52:32+00:00",
+      "phase": "ship"
     }
   ]
 }
