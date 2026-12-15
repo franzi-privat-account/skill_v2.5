@@ -35,6 +35,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
+from goae.avb.avb_coverage_check import _GOZ_TAIL, _GOZ_EXCLUDE_WINDOW
 from goae.core import llm_logger
 from goae.core.db import get_chunk, search_fulltext
 
@@ -1400,7 +1401,11 @@ def analyze_avb_programmatic(avb_text: str, goae_reform_summary: str, mappings: 
     code_re = re.compile(r"\bZiffer\s+(\d{1,4})\b", flags=re.IGNORECASE)
 
     for sent in sentences:
-        matches = code_re.findall(sent)
+        matches = [
+            m.group(1)
+            for m in code_re.finditer(sent)
+            if not _GOZ_TAIL.match(sent[m.end():m.end() + _GOZ_EXCLUDE_WINDOW])
+        ]
         if not matches:
             continue
         for code in matches:
