@@ -68,3 +68,10 @@ Hinweise: (1) Rot war überall ein AttributeError wegen fehlender Funktion, ein 
 
 Task 4: Suite 343 passed, 1 xfailed (339 + 4 neue).
 Abweichungen: (1) Ein Zusatztest (`get_analysis` mit unbekannter/ungültiger ID), nicht im Testplan. (2) Rot war ein AttributeError wegen fehlender Funktionen. (3) Der Test `db_errors_hide_parameters` besteht dank Übersetzung an der Modulgrenze; `hide_parameters` selbst belegt `test_ac_sec_05_engine_created_with_hide_parameters`. (4) `get_analysis` meldet DB-Lesefehler als Basis-`StoreError` (wie `get_document`).
+
+| Task | Testname | rot gesehen | grün gesehen | Commit |
+|---|---|---|---|---|
+| 5a | test_ac_pers_01_service_store_and_load_document_roundtrip | ja (AttributeError, `store_document` fehlt) | ja | 6072491 |
+| 5a | test_ac_sec_05_service_load_document_only_by_id | ja (AttributeError) | ja | 6072491 |
+
+Task 5a: Suite 345 passed, 1 xfailed (343 + 2 neue). `__all__` und test_architecture.py unverändert (A1), nur Kommentar. Keine Planabweichung.
