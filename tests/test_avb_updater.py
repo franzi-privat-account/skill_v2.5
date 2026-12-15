@@ -270,7 +270,7 @@ def test_programmatic_analysis_ignores_goz_references():
 # --- GO-91: GOZ-Ziffern in der programmatischen Analyse ----------------------------------------
 
 def test_ac_goz_01_goz_code_yields_no_programmatic_update():
-    text = "Zahnreinigung nach Ziffer 1040 GOZ wird erstattet."
+    text = "Erstattet werden Ziffer 1040 GOZ und Ziffer 2060 der GOZ."
     assert up.analyze_avb_programmatic(text, "") == {"updates": []}
 
 
@@ -287,6 +287,9 @@ def test_ac_goz_02_goae_code_still_detected_next_to_goz_code():
     "Ziffer 1040 (GOZ) wird erstattet.",
     "Ziffer 1040 goz wird erstattet.",
     "Ziffer 5 GoÄ wird erstattet.",
+    "Ziffer 5 analog zur GOZ wird erstattet.",
+    "Ziffer 5. GOZ gilt nicht.",
+    "Ziffer 1040 GoZ wird erstattet.",
 ])
 def test_ac_goz_03_goz_rule_matches_coverage_check(text):
     from goae.avb.avb_coverage_check import extract_mentioned_codes
@@ -294,3 +297,13 @@ def test_ac_goz_03_goz_rule_matches_coverage_check(text):
     updates = up.analyze_avb_programmatic(text, "")["updates"]
     found = {c for u in updates for c in u["related_goae_codes"]}
     assert found == extract_mentioned_codes(text)
+
+
+@pytest.mark.parametrize("text", [
+    "Ziffer 1040 GOZ wird erstattet. Ziffer 1040 GoÄ ebenfalls.",
+    "Ziffer 1040 GOZ und Ziffer 1040 GoÄ werden erstattet.",
+])
+def test_ac_goz_02_same_code_as_goz_and_goae_yields_one_update(text):
+    updates = up.analyze_avb_programmatic(text, "")["updates"]
+    assert len(updates) == 1
+    assert updates[0]["related_goae_codes"] == ["1040"]
