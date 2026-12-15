@@ -25,3 +25,19 @@ Vor Task 1: `SQLAlchemy==2.1.10` in `.venv-local` installiert (Import ok). Basel
 | 1 | test_ac_ops_03_var_is_gitignored | ja (`var/` fehlte) | ja | 0a1d44c |
 
 Task 1: Suite 312 passed, 1 xfailed (305 + 7 neue). Keine Abweichungen vom Plan.
+
+| Task | Testname | rot gesehen | grün gesehen | Commit |
+|---|---|---|---|---|
+| 2 | test_ac_ops_02_store_uses_configured_url | ja (Fixture `isolated_store` scheitert: `goae.core.store` fehlt, Suite rot) | ja | 1dc716c |
+| 2 | test_ac_ops_02_store_code_has_no_hardwired_db_or_sqlite_sql | ja (ImportError, `store.py` fehlt) | ja | 1dc716c |
+| 2 | test_ac_ops_02_database_url_password_not_in_errors_or_logs | ja (ImportError) | ja | 1dc716c |
+| 2 | test_ac_ops_02_unreachable_postgres_without_driver_hides_password (Zusatz, Plan A9) | ja (ImportError) | ja | 1dc716c |
+| 2 | test_ac_ops_02_unwritable_storage_dir_is_config_error_without_path (Zusatz, Plan A9) | ja (ImportError) | ja | 1dc716c |
+| 2 | test_ac_ops_03_store_takes_paths_only_from_config | ja (ImportError) | ja | 1dc716c |
+| 2 | test_ac_ops_03_import_creates_no_files | ja (ImportError) | ja | 1dc716c |
+| 2 | test_ac_sec_05_engine_created_with_hide_parameters | ja (ImportError) | ja | 1dc716c |
+| 2 | test_ac_sec_05_new_id_is_hex_and_check_id_rejects_everything_else (Zusatz, deckt `_new_id`/`_check_id`) | ja (ImportError) | ja | 1dc716c |
+| 2 | test_core_modules_import_without_streamlit[goae.core.store] (bestehender Test erweitert) | ja (Modul fehlte) | ja | 1dc716c |
+
+Task 2: Suite 325 passed, 1 xfailed (10 neue Tests). Rot-Lauf: die autouse-Fixture `isolated_store` importiert `store`, daher waren vor der Implementierung alle Tests der Suite rot (Fehler im Setup).
+Abweichungen: (1) Drei Zusatztests (A9 optional: Postgres ohne Treiber, nicht anlegbarer Ordner; `_new_id`/`_check_id`), nicht im Testplan, damit der Code test-first entsteht. (2) Die in Task 1 gemeldete Suite-Zahl 312 passt nicht zum gemessenen Stand vor Task 2 (315 passed bei HEAD 2c5ed86); die 10 neuen Tests ergeben 325. (3) `StoreConfigError` enthält nie die URL (auch nicht mit `hide_password`), nur einen festen Text.
